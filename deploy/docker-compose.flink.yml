@@ -1,0 +1,91 @@
+# S6 · T5 —— Flink 单节点（JM + TM）
+#
+# 独立文件，不并入 deploy/docker-compose.yml（分工文档 S6 第 1 项硬要求）。
+#
+# 前置：主栈已经在 deploy/ 目录用 docker compose up -d 起过，网络是 deploy_default。
+# 启动：
+#   docker compose -f docker-compose.flink.yml up -d
+# 查看 Web UI：http://127.0.0.1:8081
+# 停：
+#   docker compose -f docker-compose.flink.yml down
+#
+# 作业 jar 由 flink/ 构建：mvn -f flink/pom.xml clean package
+# 或者用镜像构建（本机没有 Maven）：
+#   docker run --rm -v "%CD%/../flink:/app" -w /app maven:3.9-eclipse-temurin-17 mvn -q clean package
+#
+# 演示提示：默认窗口 10 分钟（--window.seconds 600），现场验收等不起，
+# 用 `FLINK_WINDOW_SECONDS=60 docker compose -f docker-compose.flink.yml up -d` 起 1 分钟窗口。
+
+services:
+  jobmanager:
+    image: flink:1.20.0-scala_2.12-java17
+    container_name: spro-flink-jobmanager
+    command: jobmanager
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: jobmanager
+        execution.checkpointing.enabled: false
+        parallelism.default: 1
+        rest.address: 0.0.0.0
+    volumes:
+      - ../flink/target/rec-profile-job.jar:/opt/flink/usrlib/rec-profile-job.jar:ro
+    restart: unless-stopped
+    networks:
+      - spro
+
+  taskmanager:
+    image: flink:1.20.0-scala_2.12-java17
+    container_name: spro-flink-taskmanager
+    command: taskmanager
+    depends_on:
+      - jobmanager
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        parallelism.default: 1
+        execution.checkpointing.enabled: false
+    volumes:
+      - ../flink/target/rec-profile-job.jar:/opt/flink/usrlib/rec-profile-job.jar:ro
+    restart: unless-stopped
+    networks:
+      - spro
+
+  # 一次性提交容器：作业 detach 提交后退出（restart: "no"），避免重复提交
+  job-submit:
+    image: flink:1.20.0-scala_2.12-java17
+    container_name: spro-flink-submit
+    depends_on:
+      - jobmanager
+      - taskmanager
+    command: >
+      bash -c "
+      flink run -d -m jobmanager:8081
+      -c com.travel.rec.RecProfileJob
+      /opt/flink/usrlib/rec-profile-job.jar
+      --kafka.brokers ${FLINK_KAFKA_BROKERS:-kafka:29092}
+      --kafka.topic ${FLINK_KAFKA_TOPIC:-rec.events}
+      --redis.host ${FLINK_REDIS_HOST:-redis}
+      --redis.port ${FLINK_REDIS_PORT:-6379}
+      --window.seconds ${FLINK_WINDOW_SECONDS:-600}
+      && echo 'job submitted'"
+    environment:
+      # 密码走环境变量而不是命令行：compose 把空变量替换成空串时，
+      # `--redis.password` 会把后面的 `--window.seconds` 吞成它的值。
+      REDIS_PASSWORD: "${FLINK_REDIS_PASSWORD:-}"
+    volumes:
+      - ../flink/target/rec-profile-job.jar:/opt/flink/usrlib/rec-profile-job.jar:ro
+    restart: "no"
+    networks:
+      - spro
+
+networks:
+  # 复用主栈（deploy/docker-compose.yml）创建的网络；
+  # 主栈用了自定义项目名时，用 SPRO_NETWORK=<网络名> 覆盖。
+  spro:
+    external: true
+    name: ${SPRO_NETWORK:-deploy_default}

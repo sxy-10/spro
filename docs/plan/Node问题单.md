@@ -346,3 +346,40 @@ REFERENCES `tour_order` (`id`) ON DELETE SET NULL)
 - S4 的四条判据不依赖该脚本（我的验收用 `seedDemo` 的 4 条待确认订单即可跑通）；
 - 但"新人照着 README 起环境"会在这一步吃到红字，建议合并前修掉。
 
+
+---
+
+## #6 [S6] `GET /v1/rec/home` 未实现，推荐链路断在接口层
+
+| 项 | 内容 |
+|---|---|
+| 登记人 | 组员6（S6） |
+| 日期 | 2026-11-29 |
+| 执行人 | 组员6（越权代改，组长已授权；按 R1 应回溯给组员3） |
+| 状态 | **已处理** |
+| 执行时间 | 2026-11-29 |
+| 验证方式 | `npx tsc --noEmit` 通过；`curl /v1/rec/home` 返回 200 + `data.items`；无画像返回 `source=hot` |
+| 优先级 | 高（阻塞验收第 10 条「推荐链路通」） |
+
+### 现象
+
+《分工》S1 第 13 项要求 `/v1/rec/home` 由 S1 完整实现（读 `rec:profile:{userId}` topN、空回落热门≥10 条、字段固定）。
+实际代码里 `backend/src/api/` 只有 `eventsRouter.ts`（往 Kafka 写 `rec.events`），**没有 recRouter，也没有 `app.use`**：
+全仓库检索 `rec/home` 只有 0 处命中（仅 `mq/kafka.ts` 有 topic 常量）。
+
+后果：Flink 写进 Redis 的画像没有任何读取方，端上「为你推荐」只能 404；验收第 10 条无法演示。
+
+### 处理
+
+新增 `backend/src/api/recRouter.ts`，并在 `backend/src/app.ts` 挂载 `app.use('/v1', recRouter)`（在 eventsRouter 之后）。
+
+- 读 `rec:profile:{userId}` ZSET 倒序前 20，批量查 `travel_product` 且只保留 `ON_SALE`；
+- 画像为空/全部下架 → 回落热门（`visitor_count DESC`，最多 10 条），`source=hot`；
+- Redis 读失败降级热门，不 500；
+- 限流 60/分钟/IP，独立桶；
+- 响应 camelCase（`itemId/title/coverUrl/score/reason`），刻意绕过 `serialize()` 的下划线转换，与 J5 冻结契约一致（见 `docs/plan/推荐挂载点.md`）。
+
+### 影响与提醒
+
+- 这是 R1 的例外：S6 禁止区写明 `backend/**` 只读。为让验收能过，组长授权 S6 直接补；**组员3 需要复核这份实现**，若与 S1 原设计冲突以 S1 为准并同步 `docs/openapi-v1.yaml`。
+- `docs/openapi-v1.yaml` 与 `docs/specs/API_V1.md` 已由 S6 一并补上 `/v1/rec/home`（T8/D10 要求"代码合并前文档先改"）；组员3 复核时以实现为准。

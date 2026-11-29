@@ -1,12 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { ExploreMapPin, ExploreCollectionItem } from '../types';
 import { Icon } from './Icon';
+import { RecSection, type RecItem } from './RecSection';
 
 interface ExploreScreenProps {
   pins: ExploreMapPin[];
   collections: ExploreCollectionItem[];
   onSelectPin?: (pin: ExploreMapPin) => void;
   onSelectCollection?: (collection: ExploreCollectionItem) => void;
+  /** S6 · T5：点击「为你推荐」里的线路，交给智能体排进行程 */
+  onSelectRecommendation?: (item: RecItem) => void;
 }
 
 const REGION_OPTIONS = [
@@ -20,7 +23,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   pins,
   collections,
   onSelectPin,
-  onSelectCollection
+  onSelectCollection,
+  onSelectRecommendation
 }) => {
   // 底部抽屉展开/收起
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
@@ -222,6 +226,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         <div className="sheet-handle-bar" onClick={() => setIsDrawerOpen(!isDrawerOpen)}>
           <div className="handle-dash"></div>
         </div>
+
+        {isDrawerOpen && (
+          <RecSection onSelect={onSelectRecommendation} />
+        )}
 
         <div className="sheet-header-row">
           <h3 className="sheet-title">看看大家的收藏夹</h3>

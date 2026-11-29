@@ -1,0 +1,122 @@
+# 压测报告 · Kafka 口径（T10）
+
+> 归属：T10 联调与压测更新，S6 第 6 项交付。
+> **口径变化**：旧报告《压测报告-三组对比.md》测的是 Nginx 反代与限流（阶段三），本报告测的是
+> **秒杀链路在 Kafka 化之后的语义**：吞吐/延迟只是外壳，真正要看的是 **consumer lag 与重试/死信 topic**。
+>
+> 编写：组员6（S6）　日期：2026-11-29　状态：**方法与工具已交付；下表数据待实测填写（本机无 Docker，起不了 Kafka）**
+
+---
+
+## 1. 三组定义
+
+| 组 | 目标 | 目的 | 变量 |
+|---|---|---|---|
+| **A 直连 Node** | `POST http://127.0.0.1:3001/v1/seckill/:routeId` | 基线：没有 BFF、没有额外跳 | — |
+| **B 经 Java BFF** | `POST http://127.0.0.1:8080/api/...`（BFF 转发到 Node） | BFF 的签名/会话/聚合开销 | 多一层 Java |
+| **C 关限流** | `RATE_LIMIT_DISABLED=1` 重启后端后，重复 A | 量出限流挡掉了多少 | 限流开关 |
+
+统一参数：`--total 500 --concurrency 20`（A 组如库存足够可加到 1000，口径要在报告里注明）。
+
+## 2. 前置
+
+```bash
+# 1) 中间件
+cd deploy && docker compose up -d && docker compose ps     # mysql/redis/kafka 全 healthy
+
+# 2) 后端（确认依赖装全：pino / kafkajs 缺一个都起不来）
+cd backend && npm install && npm run dev
+
+# 3) 压测线路要有秒杀库存（seckill_total_seats > seckill_sold_seats）
+docker exec -it deploy-mysql-1 mysql -uroot -p"$DB_PASSWORD" travel_agent_db \
+  -e "SELECT route_id,travel_date,seckill_total_seats,seckill_sold_seats FROM route_stock WHERE seckill_total_seats>0 LIMIT 5;"
+
+# 4) 拿 token（前端登录后 F12 → Network → 任一 /v1 请求的 Authorization: Bearer xxx）
+#    PowerShell：$env:LOADTEST_TOKEN="<token>"
+```
+
+## 3. 执行
+
+```bash
+# A 直连 Node
+node scripts/loadtest-seckill.ts --label A-direct --base http://127.0.0.1:3001 --total 500 --concurrency 20
+
+# 每组跑完立刻记录 lag（见第 4 节），再跑下一组
+
+# B 经 Java BFF（先起 java-web 单 jar，:8080）
+node scripts/loadtest-seckill.ts --label B-bff --base http://127.0.0.1:8080 --total 500 --concurrency 20
+
+# C 关限流：后端用 RATE_LIMIT_DISABLED=1 重启，再跑 A 的命令
+#    PowerShell: $env:RATE_LIMIT_DISABLED="1"; npm run dev
+node scripts/loadtest-seckill.ts --label C-nolimit --base http://127.0.0.1:3001 --total 500 --concurrency 20
+```
+
+> B 组如果 Java 侧还没开 `/api/seckill` 代理，就直接跳过 B，在表里写"未接入"，不要伪造数据。
+
+## 4. lag 与 topic 观测（本报告的重点）
+
+```bash
+# 消费组堆积：LAG 列就是"还没消费完的消息数"
+docker exec -it deploy-kafka-1 /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe --group seckill-worker
+
+# 三组 topic 各有多少条（重试/死信必须为 0 或可解释）
+for t in seckill seckill.retry seckill.dlt; do
+  echo -n "$t: "
+  docker exec -it deploy-kafka-1 /opt/kafka/bin/kafka-run-class.sh kafka.tools.GetOffsetShell \
+    --bootstrap-server localhost:9092 --topic $t --time -1 | awk -F: '{s+=$3} END {print s+0}'
+done
+
+# lag 曲线（每 2 秒采一次，跑完 Ctrl+C，把结果贴成图）
+while true; do
+  date +%T
+  docker exec deploy-kafka-1 /opt/kafka/bin/kafka-consumer-groups.sh \
+    --bootstrap-server localhost:9092 --describe --group seckill-worker | awk 'NR>1 {s+=$6} END {print "lag=" s}'
+  sleep 2
+done
+```
+
+曲线截图存 `docs/reports/perf-kafka/lag-<组>.png`。
+
+## 5. 结果（待实测填写）
+
+### 5.1 请求侧
+
+| 组 | RPS | p50(ms) | p95(ms) | p99(ms) | 2xx | sold_out | 429 | 503 | 其它 |
+|---|---|---|---|---|---|---|---|---|---|
+| A 直连 Node | 待填 | | | | | | | | |
+| B 经 Java BFF | 待填 | | | | | | | | |
+| C 关限流 | 待填 | | | | | | | | |
+
+### 5.2 Kafka 侧
+
+| 组 | lag 峰值 | lag 回落到 0 用时 | `seckill.retry` 增量 | `seckill.dlt` 增量 | 重复下单 |
+|---|---|---|---|---|---|
+| A | 待填 | | | 应为 0 | 应为 0 |
+| B | 待填 | | | 应为 0 | 应为 0 |
+| C | 待填 | | | 应为 0 | 应为 0 |
+
+## 6. 结论模板（实测后填，只能写观察到的事实）
+
+固定要回答的三个问题：
+
+1. **限流挡掉了多少？** 对比 A 与 C 的 429 数量与有效吞吐（C 组不应出现 429）。
+2. **Kafka 是瓶颈还是缓冲？** 看 lag 峰值与回落时间：lag 快速回落说明消费端跟得上，堆积只是抖动；lag 持续上涨说明消费者并发不足（`SECKILL_CONSUMER_CONCURRENCY=4`）。
+3. **有没有丢单/重复？** `seckill.dlt` 增量为 0 且同一 `reqId` 重投不重复（用 `scripts/loadtest-seckill.ts` 固定 `Idempotency-Key` 跑两次验证）。
+
+## 7. 未实测部分的替代证据（可以现在就拿去答辩）
+
+本机没有 Docker，以下三条是**读代码可确认的结构性事实**，不依赖压测数据：
+
+| # | 事实 | 位置 |
+|---|---|---|
+| 1 | Kafka 不可达时接口直接 503（fail-fast），**不会先扣 Redis 库存** | `backend/src/api/seckillRouter.ts:78-85`（先 `isRedisReady` 再 `getKafkaProducer`，任一失败即 503） |
+| 2 | 消费成功才 `commitSync`（手动提交），崩溃后由 rebalance 重投 | `backend/src/mq/consumer.ts` |
+| 3 | 重试最多 3 次、退避 1s/5s/30s，超限进 `seckill.dlt` | `backend/src/mq/consumer.ts`、`docs/plan/定时任务清单.md` |
+
+## 8. 风险与注意
+
+- **别打生产库**：秒杀会真实扣库存、写订单；用测试线路 + 小库存（如 50 张）。
+- **库存打光≠失败**：`sold_out` 是 HTTP 200 的业务态，统计里单列，否则 RPS 会被误读。
+- **签名要真**：脚本已按 `METHOD\npath\ntimestamp\nnonce\nsha256(body)` 生成 HMAC，密钥是 access token；换 token 后必须重跑，否则全是 403。
+- **同机压测**：客户端与被测服务同机（loopback），绝对值只代表本机能力，报告里要写清。

@@ -14,6 +14,7 @@ import { imAgentRouter } from './api/imAgentRouter.js';
 import { statsRouter } from './api/statsRouter.js';
 import { internalRouter } from './api/internalRouter.js';
 import { eventsRouter } from './api/eventsRouter.js';
+import { recRouter } from './api/recRouter.js';
 import { auditRouter } from './api/auditRouter.js';
 import { requestLoggingMiddleware } from './api/requestLogging.js';
 
@@ -83,6 +84,7 @@ app.get('/v1/health', (_req, res) => res.status(200).json({
   trace_id: res.locals.traceId
 }));
 app.use('/v1', eventsRouter);
+app.use('/v1', recRouter);
 app.use('/v1', api);
 app.use('/v1', seckillRouter);
 app.use('/v1', imRouter);
