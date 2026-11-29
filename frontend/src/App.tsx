@@ -422,6 +422,10 @@ export default function App() {
               setCurrentTab('agent');
               handleSendMessage(`请根据收藏夹「${collection.title}」为我规划一条深度体验路线`);
             }}
+            onSelectRecommendation={(item) => {
+              setCurrentTab('agent');
+              handleSendMessage(`我想了解线路「${item.title}」，帮我排进行程里`);
+            }}
           />
         );
       case 'profile':

@@ -38,6 +38,7 @@ PUT `/users/{id}` 完整资料字段为 nickname、avatar_url（可 null）、de
 ## 第 12 次课 Node 接口
 
 - `POST /events`：匿名可用；单条或最多 50 条事件；若带 Bearer 登录态，`userId` 必须与当前登录用户一致；接受后异步送入 Kafka `rec.events`（key=`userId`），返回 202。
+- `GET /rec/home`（S6 补）：C 端「为你推荐」。鉴权可选：带 Bearer 读 Redis ZSET `rec:profile:{userId}` 前 20 条；不带或登录失效降级热门。只返回 `travel_product.status='ON_SALE'` 的线路；画像为空/全部下架时按 `visitor_count DESC` 回热门（最多 10 条），此时 `data.source='hot'`。响应字段固定为驼峰 `{source,count,items:[{itemId,title,coverUrl,score,reason}]}`（刻意绕过 `serialize()` 的下划线转换，见 `docs/plan/推荐挂载点.md`）。限流 60 次/分钟/IP。
 - `GET /admin/audit/logs`：需 `system:permission:query`；`type=login|operation|system`，可按 `level`、`from`、`to`、`page`、`size` 查询。系统日志读取 Node pino JSON 文件尾部。
 - `POST /internal/timers/{expire-orders,refresh-stock,seckill-toggle,dashboard-preagg}`：私网 + HMAC-SHA256；使用独立 `INTERNAL_API_SECRET`，头为 `X-Timestamp`（epoch 毫秒）、`X-Nonce`、`X-Internal-Key`（HMAC 摘要）。±5 分钟时间窗，Redis nonce 去重 5 分钟。详见 `docs/plan/内部接口契约.md`。
 - 秒杀仍使用原 `/seckill/{routeId}` 和 `/seckill/result/{reqId}` HTTP 语义，内部队列迁至 Kafka：`seckill` → `seckill.retry`（最多 3 次，退避 1/5/30 秒）→ `seckill.dlt`。IM `im:notify` 仍使用 Redis Stream。

@@ -28,6 +28,40 @@ paths:
           description: Invalid event payload
         '403':
           description: Event user does not match the authenticated user
+  /rec/home:
+    get:
+      summary: Personalized home recommendations (falls back to hot routes)
+      security:
+        - bearerAuth: []
+        - {}
+      responses:
+        '200':
+          description: Recommendation list; source=profile uses Redis profile, source=hot is the cold-start fallback
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      source:
+                        type: string
+                        enum: [profile, hot]
+                      count:
+                        type: integer
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/RecItem'
+                  trace_id:
+                    type: string
+        '429':
+          description: Rate limited (60 requests per minute per IP)
   /admin/audit/logs:
     get:
       summary: Query login, operation, or system logs
@@ -166,3 +200,21 @@ components:
           maxLength: 128
         extra:
           type: object
+    RecItem:
+      type: object
+      required: [itemId, title, coverUrl, score, reason]
+      properties:
+        itemId:
+          type: string
+          description: travel_product.id
+        title:
+          type: string
+        coverUrl:
+          type: string
+          nullable: true
+        score:
+          type: number
+          description: Weighted behavior score (profile) or visitor_count (hot)
+        reason:
+          type: string
+          enum: ['根据你的浏览与收藏', '热门推荐']
