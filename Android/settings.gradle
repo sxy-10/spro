@@ -1,0 +1,3 @@
+rootProject.name = 'TravelAgentAndroid'
+include ':app', ':capacitor-android'
+project(':capacitor-android').projectDir = new File('../frontend/node_modules/@capacitor/android/capacitor')
