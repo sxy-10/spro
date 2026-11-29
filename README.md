@@ -1,6 +1,6 @@
 # 智能旅游规划平台 · 前后端分离
 
-Node/Express/TypeScript 业务 API（唯一写库方）+ MySQL(MariaDB) + Java Spring Boot BFF（承载 B 端旅行社 + 平台方 Web）+ C 端 Kotlin 原生 App。
+Node/Express/TypeScript 业务 API（唯一写库方）+ MySQL(MariaDB) + Java Spring Boot BFF（承载 B 端旅行社 + 平台方 Web）+ C 端 Capacitor Android App。
 
 > 三端职责、服务边界与实施步骤见 **`docs/三端实施方案.md`（v3）**。
 > B 端/平台方已定为 **React SPA，源码在 `java-web/agency-web`**，由 Spring Boot **同源托管**（`:8080`），`java -jar` 一个包即可运行。
@@ -12,14 +12,13 @@ Node/Express/TypeScript 业务 API（唯一写库方）+ MySQL(MariaDB) + Java S
 backend/          Node/Express/TS 业务 API，唯一写库方，监听 :3001
 java-web/         Spring Boot 3.3 BFF + B端/平台方 SPA（一个 jar）
   └─ agency-web/  React 18 + Vite + Ant Design 源码（原 frontend/agency-web 迁入）
-android-app/      C 端 Kotlin 原生 App（本轮新建，交付物）
+Android/          C 端 Capacitor Android 工程（Android Studio 打开此目录）
 database/         SQL 迁移脚本 01→15（含日志与秒杀窗口）
 deploy/           docker-compose（mysql/redis/kafka）+ Kafka topic 初始化 + 可选 nginx.conf
 docs/             三端实施方案、specs/API_V1.md、plan/ 分工与交接
 prototype/        旧静态原型（旅行社/平台端 18 页），冻结为视觉参照，不再维护
-frontend/src/     C 端 React 参照版（不交付）
-frontend/android/ Capacitor 参照物（不交付）
-shared-auth/      仅 C 端参照版与旧原型使用，B 端不再引用
+frontend/src/     C 端 React 客户端源码
+shared-auth/      C 端客户端与旧原型使用的共享认证代码
 ```
 
 ## 快速启动
@@ -139,7 +138,7 @@ cd java-web/agency-web && npm run dev            # 前端 :5174，vite 把 /api 
   → `/platform/overview /analytics /agencies /audits /users /orders /finance/* /settlements /ai-service /system-meta`
   及 RBAC：`/roles /permissions /admin/users`
 - 前端契约：统一包络 `{code,message,data,trace_id}`；写请求带 `Idempotency-Key`；401 单飞刷新重放。
-- **签名归属**：B 端 SPA **不做 HMAC 签名**（浏览器只发 `JSESSIONID` + `XSRF-TOKEN`），签名由 Java 的 `RequestSigner` 在服务端完成；需要签名的只有 C 端 Kotlin App 与 Java 自己。
+- **签名归属**：B 端 SPA **不做 HMAC 签名**（浏览器只发 `JSESSIONID` + `XSRF-TOKEN`），签名由 Java 的 `RequestSigner` 在服务端完成；C 端客户端通过共享认证代码处理需要签名的请求。
 
 ## 冒烟验证
 
