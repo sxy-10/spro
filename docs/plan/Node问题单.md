@@ -418,3 +418,29 @@ REFERENCES `tour_order` (`id`) ON DELETE SET NULL)
 
 - T10 压测只能给出 403/429 分布，拿不到有效 RPS / p99。
 - 判据 5 阻塞；判据 6 的链路本身已在 Kafka 层面独立验证通过（见 `docs/reports/验收自检.md` 第 6 节）。
+---
+
+## #7 修复记录（2026-11-30 · 组员6）
+
+**结论：已修复并实测通过，判据 5 由「阻塞」转「实测通过」。**
+
+实际是**两层**阻塞，问题单原判断只覆盖了第一层的一半：
+
+| 层 | 现象 | 真实根因 | 修复 |
+|---|---|---|---|
+| ① 权限码 | `POST /v1/seckill/:routeId` → 403 `20013` | (a) `08_rbac_complete.sql` 在父菜单 `order:manage` 入库**之前**执行，JOIN 匹配 0 行 → `order:add/query/seckill` 全部缺失（不是 `INSERT IGNORE` 丢的）；(b) `chk_permission_button_code` 要求 BUTTON 必须三段码，两段的 `order:seckill` 不能建成 BUTTON | `database/09_fix_seckill_permission.sql`：以 **MENU 级**补 `order:seckill`（Casbin 按 code 折算 `obj=order:seckill, act=view`，与 `requirePermission` 对齐），并授予 TOURIST / SUPER_ADMIN / AGENCY_ADMIN |
+| ② 缺列 | 403 修好后 → 500 `Unknown column 'seckill_enabled'` | `database/15_seckill_window.sql` 是**执行不了的迁移**：它要加的 `seckill_start_at/end_at` 早在 `06_route_stock.sql` 建过，整条 `ALTER` 因 1060 整体失败，`seckill_enabled` 永远没加上 | `database/16_fix_seckill_enabled.sql`：用 `information_schema` 判存 + 动态 SQL 只补缺列/索引，并回填有秒杀名额的场次 |
+
+**实测（`node scripts/verify-seckill.mjs`，4/4 PASS）**
+
+```
+POST /v1/seckill/1 -> 202 {"status":"queued","req_id":"4eeb4d42…","remaining":0}
+GET  /v1/seckill/result/{reqId} -> 200 {"status":"success","order_id":"21"}
+同一 Idempotency-Key 重放 -> 同一 req_id（不重复扣库存）
+```
+
+**遗留建议（给该文件负责人）**
+
+1. `15_seckill_window.sql` 应改为幂等（先判列是否存在），否则新环境执行必定整条失败。
+2. `08_rbac_complete.sql` 需在 `05_rbac_schema.sql`/父菜单之后执行，且 `order:add/order:query` 要么改三段码、要么同样降为 MENU。
+3. 顺带发现：`sys_login_log` / `sys_operation_log` 未建（`10_audit_log.sql`、`14_logs.sql` 未执行）→ 审计写入一直失败；已在本机补跑并验证写入脱敏记录（`138****0002`）。
