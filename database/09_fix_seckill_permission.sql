@@ -7,14 +7,16 @@
 --   （92 条权限中 order% 只有 7 条：order / order:manage / order:booking / …:query / …:update / …:export）。
 --
 -- 根因（实测结论，比 Node问题单#7 的推测更具体）
---   1) `database/08_rbac_complete.sql` 的写法本身是对的：
---        INSERT ... SELECT parent.id, child.name, child.code ...
---          FROM (...) child JOIN sys_permission parent ON parent.code = child.parent_code;
---      但**它是在父菜单 order:manage / comment 入库之前被执行的**：
---      同批的 itinerary:plan:add / itinerary:plan:export 进了库（父 itinerary:plan 已存在），
---      而 order:add / order:query / order:seckill / comment:add 全部缺失
---      —— 父行不在 → JOIN 0 行 → INSERT 静默无输出（不是 INSERT IGNORE 丢的）。
---   2) 另一个硬约束：`chk_permission_button_code` 要求
+--   1) `database/08_rbac_complete.sql` 的写法本身是对的，JOIN 也没问题：
+--      手工单跑同一段 SELECT，能命中 parent.id=31(order:manage) / 41(itinerary:plan) 五行。
+--      真正被拦的是 CHECK 约束 —— 事务内重放该 INSERT，MySQL 返回 3 条
+--        Warning 3819: Check constraint 'chk_permission_button_code' is violated.
+--      而 INSERT IGNORE 把「约束违反」降级为 warning 丢弃行，所以看起来像"静默没插"。
+--      **注意仓库与库不一致**：本库 sys_permission 上实际是 `code like '%:%:%'`（三段），
+--      而仓库 database/05_rbac_schema.sql 第 71 行写的是 `code like '%:%'`（两段）。
+--      在三段约束下，order:add / order:query / order:seckill 这种两段码当 BUTTON 插必然被丢；
+--      按仓库 05 新装的库则是两段约束、能插进去 —— 这正是"新环境"与"老库"结论不同的来源。
+--   2) 另一条硬约束：`chk_permission_button_code` 要求
 --        resource_type <> 'BUTTON' OR code LIKE '%:%:%'
 --      即 BUTTON 必须是三段码。`order:seckill` 只有两段，**不能建成 BUTTON**，
 --      这也是 08 里 order:add / order:query 同样建不出来的原因。
