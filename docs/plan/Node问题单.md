@@ -383,3 +383,38 @@ REFERENCES `tour_order` (`id`) ON DELETE SET NULL)
 
 - 这是 R1 的例外：S6 禁止区写明 `backend/**` 只读。为让验收能过，组长授权 S6 直接补；**组员3 需要复核这份实现**，若与 S1 原设计冲突以 S1 为准并同步 `docs/openapi-v1.yaml`。
 - `docs/openapi-v1.yaml` 与 `docs/specs/API_V1.md` 已由 S6 一并补上 `/v1/rec/home`（T8/D10 要求"代码合并前文档先改"）；组员3 复核时以实现为准。
+
+---
+
+## #7 [S6] `order:seckill` 权限码在库中不存在，秒杀接口对所有账号 403
+
+- 发现时间：2026-11-30（S6 本机跑 T10 压测时）
+- 发现人：组员6
+
+### 现象（已实测）
+
+- 导入 `database/08_rbac_complete.sql` 后，`sys_permission` 共 92 条；`code LIKE 'order%'` 只有 7 条（`order`、`order:booking`、`order:manage`、`order:booking:query`、`order:manage:query/update/export`），**没有 `order:seckill`**。
+- 三个账号分别登录后 `POST /v1/seckill/1`，均返回 403：
+  - `13800000002`（xiaoyu / TOURIST）→ `{"code":20013,"message":"权限不足，禁止访问"}`
+  - `13800000001`（admin / ADMIN）→ 同上
+  - `13800000010`（super / ADMIN）→ 同上
+- 结果：T10 压测 200 个请求全部无效（403×90、429×110），判据 5「秒杀语义未变」无法演示。
+
+### 根因（推测，待组员3 确认）
+
+- `backend/src/api/seckillRouter.ts:70` 用的是 `requirePermission('order:seckill')`。
+- `database/08_rbac_complete.sql:12` 里有一行 `UNION ALL SELECT 'order:manage', '秒杀下单', 'order:seckill', 6`，看起来是想补这个子权限；但 `parent_id` 列是整型，这里给的是父权限的 code 字符串，`INSERT IGNORE` 会静默丢弃这条，导入后该 code 并不存在。
+
+### 建议（二选一，属 S1 范围，S6 未改代码）
+
+1. 改 `08_rbac_complete.sql`：用子查询取父权限 id 再插入，并把该权限授予 ADMIN / TOURIST；
+   ```sql
+   INSERT IGNORE INTO sys_permission (parent_id, name, code, resource_type, sort)
+   SELECT id, '秒杀下单', 'order:seckill', 'BUTTON', 6 FROM sys_permission WHERE code = 'order:manage';
+   ```
+2. 或改 `seckillRouter.ts` 的权限码为已存在的 `order:booking`（语义偏，需要评审）。
+
+### 影响
+
+- T10 压测只能给出 403/429 分布，拿不到有效 RPS / p99。
+- 判据 5 阻塞；判据 6 的链路本身已在 Kafka 层面独立验证通过（见 `docs/reports/验收自检.md` 第 6 节）。

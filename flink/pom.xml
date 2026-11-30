@@ -2,8 +2,7 @@
 <!--
   实时推荐 Flink 作业（S6 · T5）
   构建：mvn -f flink/pom.xml clean package  →  flink/target/rec-profile-job.jar
-  或用镜像构建（本机没装 Maven 时）：
-    docker run --rm -v "%CD%/flink:/app" -w /app maven:3.9-eclipse-temurin-17 mvn -q clean package
+  用镜像构建的方式见 flink/README.md 第 4 节（本机没装 Maven 时）
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

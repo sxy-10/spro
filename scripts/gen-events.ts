@@ -6,7 +6,7 @@
  *
  * 用法（仓库根目录，Node 22 直接跑，零依赖）：
  *   node scripts/gen-events.ts
- *   node scripts/gen-events.ts --count 200 --user 7 --prefer 3,4
+ *   node scripts/gen-events.ts --count 200 --user 7 --prefer 21,12
  *   node scripts/gen-events.ts --base http://127.0.0.1:3001 --count 500
  *
  * 也可以走 tsx（backend 里已有 tsx）：
@@ -16,10 +16,15 @@
  *   --base     后端根地址，默认 http://127.0.0.1:3001（不含 /v1）
  *   --count    事件条数，默认 200
  *   --user     埋点 userId，默认 7（匿名提交，脚本不登录）
- *   --items    可选线路 id，逗号分隔，默认 1,2,3,4,5,6
- *   --prefer   偏好线路 id，70% 的事件打给它，默认 3,4（为了让画像有明显倾向）
+ *   --items    可选线路 id，逗号分隔，默认 11,12,21,14,1,2
+ *   --prefer   偏好线路 id，70% 的事件打给它，默认 21,12（为了让画像有明显倾向）
  *   --token    可选 access token；带 token 时 userId 必须等于登录用户，否则后端 403
  *   --batch    每包条数，默认 50（后端上限就是 50）
+ *
+ * 重要：`--items` 必须是 travel_product 表里**真实存在且 ON_SALE 的 id**
+ * （当前可用：1、2、11、12、14、21、23）。早期默认值 1~6 是线路号，
+ * 其中 3 是下架、4~6 不存在，画像写进 Redis 后会被 /v1/rec/home 过滤掉，
+ * 看起来就是"画像有分、推荐里没有"，验收时会被误判成链路不一致。
  *
  * 说明：脚本只信 HTTP 202，不校验 Kafka。Kafka 挂了接口仍然 202（埋点允许失败），
  * 所以造完数一定要按 README 第 5 节去 Kafka/Redis 看一眼。
@@ -43,11 +48,11 @@ for (let i = 0; i < argv.length; i += 1) {
 const base = String(args.base || process.env.API_BASE_URL || 'http://127.0.0.1:3001').replace(/\/+$/, '');
 const count = Math.max(1, Number(args.count || 200));
 const userId = String(args.user || '7');
-const items = String(args.items || '1,2,3,4,5,6')
+const items = String(args.items || '11,12,21,14,1,2')
   .split(',')
   .map((value) => value.trim())
   .filter(Boolean);
-const prefer = String(args.prefer || '3,4')
+const prefer = String(args.prefer || '21,12')
   .split(',')
   .map((value) => value.trim())
   .filter(Boolean);
@@ -62,7 +67,7 @@ if (!items.length) {
 const sessionId = `gen-${Date.now()}`;
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
-/** 70% 打偏好项：让画像里 3/4 号线路分数明显高于其它 */
+/** 70% 打偏好项：让偏好商品在画像里分数明显高于其它 */
 function pickItem() {
   if (prefer.length && Math.random() < 0.7) return pick(prefer);
   return pick(items);

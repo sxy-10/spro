@@ -49,3 +49,7 @@ demo/
 
 # Office 临时锁文件（~$ 开头，勿提交）
 ~$*
+
+# Maven / Flink 构建产物
+flink/target/
+target/
