@@ -14,7 +14,7 @@
 cd backend && npm run dev
 
 # 终端 2：B 端工作台（大屏 + 客服台都在这里，端口 5174）
-cd frontend/agency-web && npm run dev
+cd java-web/agency-web && npm run dev
 ```
 
 浏览器打开 `http://127.0.0.1:5174`。
