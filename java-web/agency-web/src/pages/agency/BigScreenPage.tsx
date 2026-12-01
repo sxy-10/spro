@@ -231,7 +231,34 @@ export default function BigScreenPage() {
           </div>
         )}
 
-        <div className="bs-grid">
+        <div className="bs-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+          <div className="bs-card">
+            <div className="bs-label">在线人数（SSE 实时）</div>
+            <div className="bs-value">
+              <span className="bs-number">{live?.online_count ?? 0}</span>
+              <span className="bs-online-conn">（连接 {live?.online_conn ?? 0}）</span>
+            </div>
+            <div className="bs-foot">
+              {liveConnected ? '实时域已连接 · 每 5s 推送' : liveDown ? `实时域重连中（${liveDown}）` : '连接中…'}
+            </div>
+          </div>
+          <div className="bs-card">
+            <div className="bs-label">消息吞吐（SSE 实时）</div>
+            <div className="bs-value">
+              <span className="bs-number">{live?.message_count ?? 0}</span>
+            </div>
+            <div className="bs-foot">Redis im:stat:msg，缺失回退当日 SQL</div>
+          </div>
+          <div className="bs-card">
+            <div className="bs-label">秒杀 QPS（SSE 实时）</div>
+            <div className="bs-value">
+              <span className="bs-number">{(live?.seckill_qps ?? 0).toFixed(2)}</span>
+            </div>
+            <div className="bs-foot">最近 10s 成交订单数 ÷ 10</div>
+          </div>
+        </div>
+
+        <div className="bs-grid" style={{ marginTop: 18 }}>
           <div className="bs-card">
             <div className="bs-label">在售线路</div>
             <div className="bs-value">
@@ -286,33 +313,6 @@ export default function BigScreenPage() {
             </button>
           </div>
           <div ref={chartHost} style={{ height: 240, width: '100%' }} />
-        </div>
-
-        <div className="bs-grid" style={{ marginTop: 18, gridTemplateColumns: 'repeat(3, 1fr)' }}>
-          <div className="bs-card">
-            <div className="bs-label">在线人数（SSE 实时）</div>
-            <div className="bs-value">
-              <span className="bs-number">{live?.online_count ?? 0}</span>
-              <span className="bs-online-conn">（连接 {live?.online_conn ?? 0}）</span>
-            </div>
-            <div className="bs-foot">
-              {liveConnected ? '实时域已连接 · 每 5s 推送' : liveDown ? `实时域重连中（${liveDown}）` : '连接中…'}
-            </div>
-          </div>
-          <div className="bs-card">
-            <div className="bs-label">消息吞吐（SSE 实时）</div>
-            <div className="bs-value">
-              <span className="bs-number">{live?.message_count ?? 0}</span>
-            </div>
-            <div className="bs-foot">Redis im:stat:msg，缺失回退当日 SQL</div>
-          </div>
-          <div className="bs-card">
-            <div className="bs-label">秒杀 QPS（SSE 实时）</div>
-            <div className="bs-value">
-              <span className="bs-number">{(live?.seckill_qps ?? 0).toFixed(2)}</span>
-            </div>
-            <div className="bs-foot">最近 10s 成交订单数 ÷ 10</div>
-          </div>
         </div>
 
         <footer className="bs-footer">

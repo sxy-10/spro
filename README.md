@@ -113,7 +113,7 @@ cd java-web/agency-web && npm run dev            # 前端 :5174，vite 把 /api 
 
 > **旧原型 `prototype/`**（旅行社端 8 页 + 平台端 9 页，纯静态）已冻结为视觉参照，仅用于对照版式；
 > 新功能一律做在 `java-web/agency-web`，不要再往 `prototype/` 加页面。
-> `frontend/agency-web` 迁移完成后先与新工程并行比对，**确认新工程通过验收后再删除**。
+> B 端 SPA 源码统一在 `java-web/agency-web`；旧 `frontend/agency-web` 已迁入新工程并通过验收，**现已删除，不再保留**（历史记录中的旧路径仅作来源说明）。
 > 若要打开参照原型，请另起静态服务在 `:8081`（`npx serve -l 8081 prototype`），避免与 Java 的 `:8080` 冲突。
 
 ## 演示账号（密码均为 `Admin@2026`）
