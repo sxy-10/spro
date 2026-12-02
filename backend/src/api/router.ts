@@ -23,6 +23,8 @@ import { bearerToken, dropCachedUser, dropUserSessions } from '../auth/sessionCa
 import { listDict, isDictType } from '../db/dict.js';
 import { cacheDel } from '../db/redis.js';
 import { getHotRoutes, getHotSpots } from '../db/warmup.js';
+// S3 / rlzn：全文搜索事务内双写 outbox（与业务写同事务，保证不丢变更）
+import { enqueueSearchSync, routeRowToPayload } from '../search/outbox.js';
 
 export const api = Router();
 const planner = new TravelPlannerAgent();
@@ -538,6 +540,8 @@ api.post('/admin/routes', requirePermission('route:line:add'), run(async(req,res
        VALUES (?, 'CREATE', 'ROUTE', ?, ?, ?, ?, ?)`,
       [res.locals.user.id, String(rows[0].id), req.method, req.originalUrl, JSON.stringify(rows[0]), res.locals.traceId]
     );
+    // S3 双写：与线路 INSERT 同事务写 outbox，ES 同步 worker 会在秒级内建索引
+    await enqueueSearchSync(conn, 'route', String(rows[0].id), 'UPSERT', routeRowToPayload(rows[0]), res.locals.traceId);
     return {data:rows[0],status:201};
   });
   await cacheDel('routes:hot');
@@ -584,6 +588,8 @@ api.patch('/admin/routes/:id', requirePermission('route:line:update'), run(async
        VALUES (?, 'UPDATE', 'ROUTE', ?, ?, ?, ?, ?, ?)`,
       [res.locals.user.id, routeId, req.method, req.originalUrl, JSON.stringify(existing[0]), JSON.stringify(updated[0]), res.locals.traceId]
     );
+    // S3 双写：状态/标题/价格任何变更都要反映到 ES
+    await enqueueSearchSync(conn, 'route', routeId, 'UPSERT', routeRowToPayload(updated[0]), res.locals.traceId);
     return {data:updated[0]};
   });
   await cacheDel('routes:hot');

@@ -22,6 +22,7 @@ import {
   FileSearchOutlined,    // ← 追加（S3 操作日志）
   LoginOutlined,         // ← 追加（S3 登录日志）
   FileTextOutlined,      // ← 追加（S3 系统日志）
+  SearchOutlined,        // ← 追加（S3 全文搜索）
 } from '@ant-design/icons'
 import { useAuth } from '../lib/auth'
 
@@ -35,6 +36,9 @@ const AGENCY_MENU = [
   { key: '/agency/orders', icon: <ShoppingCartOutlined />, label: '订单管理', code: 'order:manage:query' },
   { key: '/agency/stock', icon: <DatabaseOutlined />, label: '库存管理', code: 'route:line:query' },
   { key: '/agency/customers', icon: <TeamOutlined />, label: '客户管理', code: 'customer:customer:query' },
+  // S3 / rlzn：全文搜索与分析（复用 route:line:query 权限码，与 Node 搜索 API 口径一致）
+  { key: '/agency/search', icon: <SearchOutlined />, label: '全文搜索', code: 'route:line:query' },
+  { key: '/agency/search/analytics', icon: <BarChartOutlined />, label: '搜索分析', code: 'route:line:query' },
   // 权限码与 Node 的 requireAction 一一对应：没有 im:agent:query 就看不到接待台，没有
   // analytics:live:query 就看不到大屏。菜单隐藏只是体验，真正的闸门在 Node。
   { key: '/agency/livedesk', icon: <CustomerServiceOutlined />, label: '在线客服', code: 'im:agent:query' },
@@ -89,7 +93,10 @@ export default function AppLayout() {
 
   // super 登录后落在商家端工作台；进 /platform/* 后侧栏切换为平台菜单。
   const fallback = isPlatform ? '/platform/overview' : '/agency/dashboard'
-  const selected = menuSource.find((item) => location.pathname.startsWith(item.key))?.key ?? fallback
+  // 长路径优先匹配，避免 /agency/search/analytics 被 /agency/search 抢先选中
+  const selected = [...menuSource]
+    .sort((a, b) => b.key.length - a.key.length)
+    .find((item) => location.pathname.startsWith(item.key))?.key ?? fallback
   const fullBleed = FULL_BLEED_PATHS.some((path) => location.pathname.startsWith(path))
 
   async function onLogout() {

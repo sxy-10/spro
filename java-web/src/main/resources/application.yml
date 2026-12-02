@@ -50,6 +50,15 @@ app:
   security:
     # 浏览器侧只持会话 Cookie，不得下发任何 token
     session-header-name: X-Trace-Id
+  # S3 / rlzn：全文搜索 BFF 配置。
+  # ES 连接参数在 Node 侧（ES_NODE 等环境变量），这里只配转发与限流，
+  # 保证 ES 凭据不进入 Java 进程和前端产物。
+  search:
+    enabled: ${SEARCH_ENABLED:true}
+    node-search-base: ${NODE_BASE_URL:http://127.0.0.1:3001}/v1/search
+    query-timeout: 3s
+    suggest-limit: 8
+    rate-limit-per-minute: 120
 
 logging:
   level:

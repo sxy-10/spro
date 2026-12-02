@@ -11,7 +11,42 @@ import { attachWs } from './im/wsServer.js';
 import { startPresenceJanitor } from './im/presence.js';
 import { logEvent } from './im/protocol.js';
 import { warmCache } from './db/warmup.js';
+// S3 / rlzn：ES 全文搜索客户端与同步 worker
+import { createEsClientFromEnv, EsClientError } from './search/esClient.js';
+import { SearchSyncService } from './search/syncService.js';
+import { configureSearchRouter } from './api/searchRouter.js';
+import { buildIndexDefinition, SEARCH_INDEX, BIGDATA_INDEX, buildBigdataIndexDefinition } from './search/indexDefinition.js';
 secret();
+
+/* ------------------------------------------------------------------ *
+ * S3 / T3：ES 客户端与同步 worker 初始化
+ *
+ * 设计取舍：ES 不可用时**不让 Node 启动失败**——业务功能（线路/订单/客服）
+ * 与搜索解耦，缺 ES 只是搜索页显示 503。这样课程环境没起 ES 也能跑其它功能。
+ * 启动自检会尝试建索引（幂等），失败只打日志，由 /v1/search/admin/index/ensure 手动重试。
+ * ------------------------------------------------------------------ */
+const es = createEsClientFromEnv();
+const searchSync = new SearchSyncService(es);
+configureSearchRouter({ es, sync: searchSync });
+
+void (async () => {
+  try {
+    await es.ping();
+    for (const [name, definition] of [
+      [SEARCH_INDEX, buildIndexDefinition(SEARCH_INDEX)],
+      [BIGDATA_INDEX, buildBigdataIndexDefinition()]
+    ] as Array<[string, Record<string, unknown>]>) {
+      if (!(await es.indexExists(name))) {
+        await es.createIndex(name, definition);
+        console.log(JSON.stringify({ event: 'search.index_created', index: name }));
+      }
+    }
+    searchSync.start();
+  } catch (error) {
+    const message = error instanceof EsClientError || error instanceof Error ? error.message : String(error);
+    console.error(JSON.stringify({ event: 'search.es_unavailable', message }));
+  }
+})();
 
 /* ------------------------------------------------------------------ *
  * 第 2 棒改动：由 app.listen 改为 http.createServer(app) + attachWs
@@ -96,6 +131,7 @@ void warmCache().catch((error: unknown) => {
 });
 
 server.on('close', () => {
+  searchSync.stop();
   stopSeckillConsumer();
   stopImNotifyConsumer();
   stopPresenceJanitor();

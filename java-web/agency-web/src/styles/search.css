@@ -1,0 +1,444 @@
+/*
+ * S3 / T4 —— 搜索页样式
+ *
+ * 全部颜色/字号/间距/圆角走 P1 的 --ops-* token，不新写十六进制色值。
+ * 响应式：xs 单列、lg 左侧筛选 + 右侧结果；不写死像素宽度（除 max-width 约束）。
+ */
+
+.search-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-4);
+}
+
+/* ---------- 同步状态条 ---------- */
+.search-sync-alert {
+  margin-bottom: 0;
+}
+
+/* ---------- 联想输入 ---------- */
+.search-suggest {
+  position: relative;
+  width: 100%;
+}
+
+.search-suggest-list {
+  position: absolute;
+  z-index: var(--ops-z-drawer);
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: var(--ops-space-1) 0;
+  list-style: none;
+  background: var(--ops-color-bg-container);
+  border: 1px solid var(--ops-color-border);
+  border-radius: var(--ops-radius-base);
+  box-shadow: var(--ops-shadow-card);
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.search-suggest-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--ops-space-2) var(--ops-space-3);
+  cursor: pointer;
+  font-size: var(--ops-font-size-base);
+  color: var(--ops-color-text);
+  transition: background 0.15s ease;
+}
+
+.search-suggest-item:hover,
+.search-suggest-item.active {
+  background: var(--ops-color-primary-bg);
+}
+
+.search-suggest-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-suggest-count {
+  font-size: var(--ops-font-size-xs);
+  color: var(--ops-color-text-tertiary);
+}
+
+.search-suggest-hint {
+  padding: var(--ops-space-1) var(--ops-space-3);
+  font-size: var(--ops-font-size-xs);
+  color: var(--ops-color-text-quaternary);
+  border-top: 1px solid var(--ops-color-border-light);
+}
+
+/* ---------- 高亮片段 ---------- */
+.search-hit {
+  background: var(--ops-color-warning-bg);
+  color: var(--ops-color-warning-text);
+  padding: 0 2px;
+  border-radius: var(--ops-radius-sm);
+  font-weight: 600;
+}
+
+.search-empty-value {
+  color: var(--ops-color-text-quaternary);
+}
+
+/* ---------- 结果列表 ---------- */
+.search-result-title {
+  min-width: 0;
+}
+
+.search-result-name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ops-space-2);
+  font-weight: 600;
+  color: var(--ops-color-text);
+}
+
+.search-score {
+  font-size: var(--ops-font-size-xs);
+  font-weight: 400;
+}
+
+.search-result-intro {
+  margin: var(--ops-space-1) 0 0;
+  font-size: var(--ops-font-size-sm);
+  color: var(--ops-color-text-secondary);
+}
+
+.search-province {
+  font-size: var(--ops-font-size-xs);
+}
+
+.search-pagination {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--ops-space-4);
+}
+
+/* ---------- 详情 ---------- */
+.search-detail {
+  margin-top: var(--ops-space-4);
+}
+
+.search-explain {
+  background: var(--ops-color-bg-subtle);
+  border: 1px solid var(--ops-color-border-light);
+  border-radius: var(--ops-radius-sm);
+  padding: var(--ops-space-3);
+  font-size: var(--ops-font-size-xs);
+  max-height: 260px;
+  overflow: auto;
+}
+
+/* ---------- 状态面板 ---------- */
+.search-skeleton {
+  padding: var(--ops-space-4) 0;
+}
+
+.search-idle,
+.search-empty-result {
+  text-align: center;
+  padding: var(--ops-space-8) var(--ops-space-4);
+}
+
+.search-idle-hint {
+  font-size: var(--ops-font-size-xs);
+}
+
+.search-idle-hot {
+  margin-top: var(--ops-space-4);
+}
+
+.search-hot-tag {
+  cursor: pointer;
+}
+
+.search-hot-tag:hover {
+  color: var(--ops-color-primary);
+  border-color: var(--ops-color-primary);
+}
+
+.search-history-item {
+  display: block;
+  cursor: pointer;
+  padding: var(--ops-space-1) 0;
+}
+
+.search-history-item:hover {
+  color: var(--ops-color-primary);
+}
+
+/* ---------- 侧栏卡片 ---------- */
+.search-side-card {
+  margin-top: var(--ops-space-4);
+}
+
+/* ---------- 分析页 ---------- */
+.search-analytics-filter {
+  margin-bottom: var(--ops-space-4);
+}
+
+.search-analytics-button {
+  height: 32px;
+  padding: 0 var(--ops-space-4);
+  background: var(--ops-color-primary);
+  color: var(--ops-color-text-inverse);
+  border: none;
+  border-radius: var(--ops-radius-sm);
+  cursor: pointer;
+  font-size: var(--ops-font-size-sm);
+}
+
+.search-analytics-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.search-analytics-kpi {
+  margin-bottom: var(--ops-space-2);
+}
+
+.search-analytics-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-3);
+}
+
+.search-analytics-bar {
+  display: grid;
+  grid-template-columns: 160px 1fr 56px;
+  align-items: center;
+  gap: var(--ops-space-2);
+}
+
+.search-analytics-bar-label {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ops-space-2);
+  font-size: var(--ops-font-size-sm);
+}
+
+.search-analytics-bar-ratio {
+  text-align: right;
+  font-size: var(--ops-font-size-xs);
+}
+
+.search-analytics-note {
+  margin-top: var(--ops-space-4);
+  font-size: var(--ops-font-size-xs);
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 768px) {
+  .search-analytics-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .search-analytics-bar-ratio {
+    text-align: left;
+  }
+}
+
+/* ==========================================================================
+ * S3 补足：聚合面板 / 侧栏 / 多字段高亮 / 价格统计
+ * 全部继续沿用 --ops-* token，不新增硬编码色值
+ * ========================================================================== */
+
+/* ---------- 聚合面板（T4-e） ---------- */
+.search-agg-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-3);
+}
+
+.search-agg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ops-space-2);
+  flex-wrap: wrap;
+}
+
+.search-agg-count {
+  font-size: var(--ops-font-size-xs);
+}
+
+.search-agg-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-3);
+}
+
+.search-agg-bar {
+  display: grid;
+  grid-template-columns: 160px 1fr 56px;
+  align-items: center;
+  gap: var(--ops-space-2);
+}
+
+.search-agg-bar.clickable {
+  cursor: pointer;
+  border-radius: var(--ops-radius-sm);
+  transition: background 0.15s ease;
+}
+
+.search-agg-bar.clickable:hover {
+  background: var(--ops-color-bg-subtle);
+}
+
+.search-agg-bar-label {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ops-space-2);
+  font-size: var(--ops-font-size-sm);
+}
+
+.search-agg-bar-ratio {
+  text-align: right;
+  font-size: var(--ops-font-size-xs);
+}
+
+.search-agg-donuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ops-space-4);
+  justify-content: center;
+}
+
+.search-agg-donut {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ops-space-1);
+  min-width: 96px;
+}
+
+.search-agg-donut-label {
+  font-size: var(--ops-font-size-sm);
+  text-align: center;
+}
+
+.search-agg-donut-sub {
+  font-size: var(--ops-font-size-xs);
+}
+
+.search-agg-empty {
+  padding: var(--ops-space-6) 0;
+  text-align: center;
+}
+
+/* ---------- 价格统计（T4-e） ---------- */
+.search-price-summary {
+  padding: var(--ops-space-2) 0;
+}
+
+.search-price-label {
+  font-size: var(--ops-font-size-xs);
+}
+
+.search-price-value {
+  font-size: var(--ops-font-size-lg);
+  font-weight: 600;
+  color: var(--ops-color-text);
+}
+
+.search-price-avg {
+  color: var(--ops-color-primary);
+}
+
+.search-price-spread {
+  align-self: center;
+}
+
+/* ---------- 搜索侧栏：热词 + 历史 ---------- */
+.search-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-4);
+}
+
+.search-sidebar-card {
+  border: 1px solid var(--ops-color-border-light);
+  border-radius: var(--ops-radius-base);
+  overflow: hidden;
+}
+
+.search-sidebar-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--ops-space-2) var(--ops-space-3);
+  background: var(--ops-color-bg-subtle);
+  cursor: pointer;
+  font-size: var(--ops-font-size-sm);
+  user-select: none;
+}
+
+.search-sidebar-title:hover {
+  background: var(--ops-color-primary-bg);
+}
+
+.search-sidebar-body {
+  padding: var(--ops-space-1) var(--ops-space-2);
+}
+
+.search-sidebar-item,
+.search-sidebar-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ops-space-2);
+  padding: var(--ops-space-1) var(--ops-space-2);
+  border-radius: var(--ops-radius-sm);
+  font-size: var(--ops-font-size-sm);
+  cursor: pointer;
+}
+
+.search-sidebar-item:hover,
+.search-sidebar-history-item:hover {
+  background: var(--ops-color-primary-bg);
+}
+
+.search-sidebar-word {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-sidebar-meta {
+  font-size: var(--ops-font-size-xs);
+  white-space: nowrap;
+}
+
+.search-sidebar-local-tag {
+  font-size: var(--ops-font-size-xs);
+}
+
+/* ---------- 多字段高亮（T4-d） ---------- */
+.search-hit-count {
+  font-size: var(--ops-font-size-xs);
+}
+
+.search-multi-intro {
+  font-size: var(--ops-font-size-sm);
+  line-height: var(--ops-line-height);
+}
+
+/* ---------- 响应式补充 ---------- */
+@media (max-width: 768px) {
+  .search-agg-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .search-agg-bar-ratio {
+    text-align: left;
+  }
+
+  .search-price-summary {
+    gap: var(--ops-space-4);
+  }
+}
