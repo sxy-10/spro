@@ -27,6 +27,7 @@ import AiServicePage from './pages/platform/AiServicePage'
 import SystemMetaPage from './pages/platform/SystemMetaPage'
 import ForbiddenPage from './pages/error/ForbiddenPage'
 import NotFoundPage from './pages/error/NotFoundPage'
+import ComponentDemoPage from './pages/component-demo/ComponentDemoPage'
 
 /**
  * 路由结构：/login 独立，/agency/** 全部走 RequireAuth + AppLayout。
@@ -52,6 +53,7 @@ export default function App() {
         <Route path="orders" element={<OrdersPage />} />
         <Route path="stock" element={<StockPage />} />
         <Route path="customers" element={<CustomersPage />} />
+        <Route path="component-demo" element={<ComponentDemoPage />} />
         {/* 接待台与大屏都是"全幅"页面：AppLayout 对这两条路由取消 Content 内边距 */}
         <Route path="livedesk" element={<LiveDeskPage />} />
         <Route path="bigscreen" element={<BigScreenPage />} />
