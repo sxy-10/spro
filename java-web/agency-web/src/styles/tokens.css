@@ -1,0 +1,168 @@
+/*
+ * agency-web 设计变量表（T1 组件规范化 · 第一版）
+ *
+ * 来源：
+ *   1. C 端 frontend/src/styles.css 的 --theme-* token 思路（分色阶 / 文本 / 边框 / 阴影）
+ *   2. 本应用 ops.css 与各页面现有的高频硬编码值（#1677ff / #e5e7eb / #9ca3af / #fa8c16 / #cf1322 等）
+ *
+ * 约束：
+ *   - 一页颜色 ≤ 3 种（主色 + 辅助灰 + 语义色），字号阶梯 ≤ 6 种。
+ *   - 本文件是「手写 CSS」的唯一取值来源（完整超集）；AntD 组件取值在 src/theme.ts（子集）。
+ *   - 两边同名值必须同步；改色时先改本文件，再同步 theme.ts 中的对应项。
+ *   - 禁止在页面或 ops.css 里新写十六进制颜色 / 裸字号；用 var(--ops-*)。
+ *   - ops.css 的 154 处颜色字面量已全部 token 化；大屏专用变量以 --ops-bs- 开头，
+ *     数值与旧版逐像素一致，保证 BigScreenPage 视觉不变。
+ */
+
+:root {
+  /* ---------- 品牌 / 语义主色 ---------- */
+  --ops-color-primary: #1677ff;       /* 现行 ConfigProvider colorPrimary */
+  --ops-color-primary-hover: #4096ff;
+  --ops-color-primary-active: #0958d9;
+  --ops-color-primary-bg: #e6f4ff;    /* 选中态浅底，替代散落的 #eef2ff */
+  --ops-color-accent: #6366f1;        /* 客服台遗留靛蓝，仅限 ops.css 内使用 */
+  --ops-color-success: #16a34a;       /* ops.css .conv-dot.on / .chat-conn.connected */
+  --ops-color-success-bg: #ecfdf5;
+  --ops-color-warning: #fa8c16;       /* Dashboard / Finance / Overview 待办数字 */
+  --ops-color-warning-bg: #fff7ed;
+  --ops-color-danger: #cf1322;        /* 退款 / 停用状态 */
+  --ops-color-danger-bg: #fef2f2;
+  --ops-color-info: #1677ff;
+
+  /* 语义色阶：ops.css 遗留层次，逐个登记，禁止页面新增自造色 */
+  --ops-color-danger-bright: #ef4444;
+  --ops-color-danger-bright-2: #dc2626;
+  --ops-color-danger-deep: #b91c1c;
+  --ops-color-danger-light: #fca5a5;
+  --ops-color-danger-soft: #fee2e2;
+  --ops-color-danger-softest: #fff1f2;
+  --ops-color-warning-bright: #f59e0b;
+  --ops-color-warning-deep: #d97706;
+  --ops-color-warning-deep-2: #b45309;
+  --ops-color-warning-hover: #ea580c;
+  --ops-color-warning-text: #c2410c;
+  --ops-color-warning-alt: #ca8a04;
+  --ops-color-warning-ink: #92400e;
+  --ops-color-success-bright: #22c55e;
+  --ops-color-success-deep: #047857;
+  --ops-color-success-ring: rgba(34, 197, 94, 0.18);
+  --ops-color-accent-bg: #eef2ff;
+  --ops-color-accent-hover: #4f46e5;
+  --ops-color-accent-text: #4338ca;
+  --ops-color-accent-deep: #3730a3;
+
+  /* ---------- 文本 ---------- */
+  --ops-color-text: #111827;          /* 主文本 */
+  --ops-color-text-secondary: #4b5563;/* 次要文本 */
+  --ops-color-text-tertiary: #6b7280; /* 辅助说明 */
+  --ops-color-text-quaternary: #9ca3af;/* 占位 / 禁用；替代页面中的 #8c8c8c */
+  --ops-color-text-inverse: #ffffff;  /* 深色底上的文本 */
+  --ops-color-text-strong: #374151;   /* 比 secondary 更重的局部标题 */
+  --ops-color-text-faint: #c4c8ce;    /* 时间戳等最弱信息 */
+
+  /* ---------- 背景 / 边框 ---------- */
+  --ops-color-bg-container: #ffffff;  /* 卡片 / 弹层 */
+  --ops-color-bg-subtle: #f9fafb;     /* 聊天区 / 侧栏卡片 */
+  --ops-color-bg-layout: #f3f4f6;     /* 页面底色 / 分隔 */
+  --ops-color-border: #e5e7eb;        /* 默认描边 */
+  --ops-color-border-strong: #d1d5db; /* 输入框描边 */
+  --ops-color-border-light: #f3f4f6;  /* 轻分隔线 */
+  --ops-color-split: #f0f0f0;
+  --ops-color-bg-subtle-2: #fcfcfd;   /* 客服工作台底部自状态条 */
+  --ops-color-shadow-bubble: rgba(31, 41, 55, 0.08);
+  --ops-color-overlay-soft: rgba(0, 0, 0, 0.08);
+
+  /* ---------- 字号阶梯（6 级，不许新增） ---------- */
+  --ops-font-size-xs: 12px;           /* 辅助信息、表格密度 */
+  --ops-font-size-sm: 13px;
+  --ops-font-size-base: 14px;         /* 正文 */
+  --ops-font-size-lg: 16px;
+  --ops-font-size-xl: 20px;
+  --ops-font-size-display: 26px;      /* 大屏标题 / KPI */
+
+  --ops-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --ops-line-height: 1.6;
+
+  /* ---------- 间距（4px 基准） ---------- */
+  --ops-space-1: 4px;
+  --ops-space-2: 8px;
+  --ops-space-3: 12px;
+  --ops-space-4: 16px;
+  --ops-space-6: 24px;                /* Content 内边距 */
+  --ops-space-8: 32px;
+
+  /* ---------- 圆角 ---------- */
+  --ops-radius-sm: 6px;
+  --ops-radius-base: 8px;
+  --ops-radius-lg: 10px;
+  --ops-radius-xl: 14px;
+  --ops-radius-pill: 999px;
+
+  /* ---------- 阴影 ---------- */
+  --ops-shadow-soft: 0 4px 16px rgba(0, 0, 0, 0.04);
+  --ops-shadow-card: 0 6px 20px rgba(22, 60, 30, 0.06);
+  --ops-shadow-bubble: 0 1px 3px rgba(31, 41, 55, 0.08);
+
+  /* ---------- 层级 ---------- */
+  --ops-z-header: 10;
+  --ops-z-drawer: 1000;
+  --ops-z-modal: 1000;
+  --ops-z-message: 1010;
+
+  /* ---------- 实时大屏专用（深色投影友好，数值与旧版一致） ---------- */
+  --ops-bs-bg-start: #0f172a;
+  --ops-bs-bg-end: #1e293b;
+  --ops-bs-text: #e2e8f0;
+  --ops-bs-text-strong: #cbd5e1;
+  --ops-bs-text-secondary: #64748b;
+  --ops-bs-text-tertiary: #94a3b8;
+  --ops-bs-accent: #38bdf8;
+  --ops-bs-surface: rgba(255, 255, 255, 0.06);
+  --ops-bs-border: rgba(255, 255, 255, 0.1);
+  --ops-bs-danger-surface: rgba(239, 68, 68, 0.15);
+  --ops-bs-danger-border: rgba(239, 68, 68, 0.5);
+  --ops-bs-danger-flash: rgba(239, 68, 68, 0.35);
+  --ops-bs-danger-text: #f87171;
+  --ops-bs-warning-surface: rgba(245, 158, 11, 0.15);
+  --ops-bs-warning-text: #fcd34d;
+  --ops-bs-glow-success: rgba(34, 197, 94, 0.8);
+}
+
+/*
+ * 迁移对照（供 P3 / P4 改造时逐条替换，禁止反向新增硬编码）：
+ *   #8c8c8c / #9ca3af -> var(--ops-color-text-quaternary)
+ *   #6b7280           -> var(--ops-color-text-tertiary)
+ *   #4b5563 / #374151 -> var(--ops-color-text-secondary)
+ *   #e5e7eb           -> var(--ops-color-border)
+ *   #f3f4f6 / #f9fafb -> var(--ops-color-bg-layout) / var(--ops-color-bg-subtle)
+ *   #eef2ff           -> var(--ops-color-primary-bg)
+ *   #fa8c16 / #faad14 -> var(--ops-color-warning)
+ *   #cf1322 / #ef4444 -> var(--ops-color-danger)
+ *   #1677ff           -> var(--ops-color-primary)
+ *   12px              -> var(--ops-font-size-xs)
+ *   14px              -> var(--ops-font-size-base)
+ *   10px / 11px       -> var(--ops-font-size-xs)（旧版遗留尺寸，不新增）
+ */
+
+/*
+ * C 端 token 反哺对照（T1 / S1 · 任务卡「抽 C 端 token 反哺主应用」）
+ *
+ * 源头：frontend/src/styles.css:1-16 的 --theme-*（14 项）及其高频硬编码统计。
+ * 反哺原则：只抽「分层结构 + 可直接复用的值」，不搬品牌色——主应用已有既定
+ *          colorPrimary: #1677ff，搬入 C 端绿色会造成主色冲突（六原则 B1/B2 降档）。
+ *
+ * | C 端源值 / 思路                                      | 主应用落地                              | 处理方式 |
+ * |------------------------------------------------------|-----------------------------------------|----------|
+ * | --theme-shadow-soft: 0 4px 16px rgba(0,0,0,.04)      | --ops-shadow-soft（值完全相同）          | 直接复用 |
+ * | --theme-shadow-card: 0 6px 20px rgba(22,60,30,.06)   | --ops-shadow-card（值完全相同）          | 直接复用 |
+ * | 颜色分层：品牌 / 文本 / 边框 / 背景 / 阴影 5 组        | --ops-color-* 同 5 组                   | 结构复用，值按主应用灰阶 |
+ * | 文本 3 级：primary / secondary / muted                | 文本 4 级（新增 quaternary 占位 / 禁用） | 扩展一级 |
+ * | --theme-bg-device / --theme-card-white               | --ops-color-bg-layout / bg-container    | 语义对齐，值按主应用灰阶 |
+ * | --theme-brand-green #25582c / accent #378044          | 不迁移                                  | 主色冲突，保留 #1677ff |
+ * | 字号离散 22 种（9.5–26px）                            | --ops-font-size-* 6 级（12/13/14/16/20/26） | 反向约束：收敛 |
+ * | 间距 13 种 / 圆角 16 种                               | --ops-space-* 6 级（4px 基准）/ --ops-radius-* 5 级 | 反向约束：收敛 |
+ *
+ * 验收口径：本表逐行可定位到两个文件；改动时须同步更新
+ *          docs/design/组件规范化标准-第一版.md §2。
+ */
