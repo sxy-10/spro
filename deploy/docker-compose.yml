@@ -24,6 +24,8 @@ services:
       - ../database/13_im_agent.sql:/docker-entrypoint-initdb.d/14_im_agent.sql:ro
       - ../database/14_logs.sql:/docker-entrypoint-initdb.d/15_logs.sql:ro
       - ../database/15_seckill_window.sql:/docker-entrypoint-initdb.d/16_seckill_window.sql:ro
+      # S3 / rlzn：全文搜索 outbox / 行为日志 / T6 压测大表
+      - ../database/17_search_sync.sql:/docker-entrypoint-initdb.d/17_search_sync.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\""]
       interval: 5s
@@ -75,6 +77,46 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # S3 / rlzn：Elasticsearch 8.x + IK 中文分词插件。
+  # IK 插件通过启动脚本幂等安装（镜像重建后自动重装）；单机开发副本数=0。
+  # 内存锁与 vm.max_map_count 是 ES 官方要求，宿主机需执行 sysctl -w vm.max_map_count=262144。
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+      xpack.security.enabled: "false"
+      xpack.security.enrollment.enabled: "false"
+      IK_VERSION: "8.13.4"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    # 幂等安装 IK：已装则跳过；然后交给官方 entrypoint 启动。
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        if ! /usr/share/elasticsearch/bin/elasticsearch-plugin list | grep -q analysis-ik; then
+          /usr/share/elasticsearch/bin/elasticsearch-plugin install --batch \
+            "https://github.com/infinilabs/analysis-ik/releases/download/v$${IK_VERSION}/analysis-ik-$${IK_VERSION}.zip"
+        fi
+        exec /usr/local/bin/docker-entrypoint.sh
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+
   kafka-init:
     image: apache/kafka:3.9.1
     depends_on:
@@ -89,3 +131,4 @@ volumes:
   mysql_data:
   redis_data:
   kafka_data:
+  es_data:

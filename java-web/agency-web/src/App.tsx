@@ -28,6 +28,8 @@ import SystemMetaPage from './pages/platform/SystemMetaPage'
 import ForbiddenPage from './pages/error/ForbiddenPage'
 import NotFoundPage from './pages/error/NotFoundPage'
 import ComponentDemoPage from './pages/component-demo/ComponentDemoPage'
+import SearchPage from './pages/agency/SearchPage'
+import SearchAnalyticsPage from './pages/agency/SearchAnalyticsPage'
 
 /**
  * 路由结构：/login 独立，/agency/** 全部走 RequireAuth + AppLayout。
@@ -54,6 +56,9 @@ export default function App() {
         <Route path="stock" element={<StockPage />} />
         <Route path="customers" element={<CustomersPage />} />
         <Route path="component-demo" element={<ComponentDemoPage />} />
+        {/* S3 / rlzn：全文搜索与搜索分析（ES + 数据同步 + 三件套） */}
+        <Route path="search" element={<SearchPage />} />
+        <Route path="search/analytics" element={<SearchAnalyticsPage />} />
         {/* 接待台与大屏都是"全幅"页面：AppLayout 对这两条路由取消 Content 内边距 */}
         <Route path="livedesk" element={<LiveDeskPage />} />
         <Route path="bigscreen" element={<BigScreenPage />} />

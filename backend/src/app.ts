@@ -16,6 +16,7 @@ import { internalRouter } from './api/internalRouter.js';
 import { eventsRouter } from './api/eventsRouter.js';
 import { recRouter } from './api/recRouter.js';
 import { auditRouter } from './api/auditRouter.js';
+import { searchRouter } from './api/searchRouter.js';
 import { requestLoggingMiddleware } from './api/requestLogging.js';
 
 export const app = express();
@@ -91,6 +92,8 @@ app.use('/v1', imRouter);
 app.use('/v1', imAgentRouter);
 app.use('/v1', statsRouter);
 app.use('/v1', auditRouter);
+// S3 / rlzn：全文搜索 API（ES + 数据同步 + 搜索三件套的服务端）
+app.use('/v1/search', searchRouter);
 app.use('/internal', internalRouter);
 app.use((_req, _res, next) => next(new ApiError(404,20016,'接口不存在')));
 app.use(errors);

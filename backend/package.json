@@ -8,6 +8,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "test": "tsx --test --test-force-exit src/api/api.test.ts src/api/internalRouter.test.ts",
+    "test:search": "tsx --test --test-force-exit src/search/search.test.ts src/search/integration.test.ts src/search/e2eScenarios.test.ts src/search/quality.test.ts",
     "test:rbac": "tsx --test --test-force-exit src/auth/rbac.test.ts",
     "test:auth": "tsx --test --test-force-exit src/auth/auth.test.ts",
     "e2e:rbac": "tsx src/api/rbacRouter.e2e.ts",
