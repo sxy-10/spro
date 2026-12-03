@@ -49,16 +49,29 @@ def time_call(fn: Callable[[], int], rounds: int) -> tuple[float, float, int]:
     return statistics.mean(timings), min(timings), count
 
 
-def mysql_count(keyword: str, db_name: str, db_user: str, db_password: str) -> int:
+def mysql_count(
+    keyword: str,
+    db_name: str,
+    db_user: str,
+    db_password: str,
+    mysql_container: str = ""
+) -> int:
     """用 mysql CLI 跑 LIKE 查询，返回 COUNT(*)。"""
     sql = (
         "SELECT COUNT(*) FROM search_bigdata "
         f"WHERE name LIKE '%{keyword}%' OR intro LIKE '%{keyword}%';"
     )
-    command = ["mysql", "-N", "-B", f"-u{db_user}"]
-    if db_password:
-        command.append(f"-p{db_password}")
-    command += [db_name, "-e", sql]
+    if mysql_container:
+        command = [
+            "docker", "exec", "-e", "MYSQL_PWD", mysql_container,
+            "mysql", "--default-character-set=utf8mb4", "-N", "-B",
+            f"-u{db_user}", db_name, "-e", sql
+        ]
+    else:
+        command = ["mysql", "--default-character-set=utf8mb4", "-N", "-B", f"-u{db_user}"]
+        if db_password:
+            command.append(f"-p{db_password}")
+        command += [db_name, "-e", sql]
     result = subprocess.run(command, capture_output=True, text=True, timeout=120)
     if result.returncode != 0:
         raise RuntimeError(f"MySQL 查询失败：{result.stderr.strip()[:300]}")
@@ -99,6 +112,11 @@ def main() -> int:
     parser.add_argument("--db-name", default="travel_agent_db")
     parser.add_argument("--db-user", default="root")
     parser.add_argument("--db-password", default="")
+    parser.add_argument(
+        "--mysql-container",
+        default="",
+        help="通过 docker exec 调用容器内 mysql 客户端；转发当前进程的 MYSQL_PWD 环境变量"
+    )
     parser.add_argument("--es-url", default=DEFAULT_ES_URL)
     parser.add_argument("--es-index", default="scenic_bigdata_v1")
     parser.add_argument("--mysql-only", action="store_true")
@@ -118,7 +136,13 @@ def main() -> int:
         es_avg = es_min = es_hits = 0.0
         if not args.es_only:
             mysql_avg, mysql_min, mysql_hits = time_call(
-                lambda: mysql_count(keyword, args.db_name, args.db_user, args.db_password),
+                lambda: mysql_count(
+                    keyword,
+                    args.db_name,
+                    args.db_user,
+                    args.db_password,
+                    args.mysql_container
+                ),
                 args.rounds
             )
         if not args.mysql_only:
@@ -130,7 +154,7 @@ def main() -> int:
             except Exception as error:  # noqa: BLE001
                 print(f"  ES 查询失败：{error}", file=sys.stderr)
         speedup = mysql_avg / es_avg if es_avg > 0 else float("inf")
-        consistent = "✅" if (args.es_only or args.mysql_only or mysql_hits == es_hits) else "⚠️"
+        consistent = "PASS" if (args.es_only or args.mysql_only or mysql_hits == es_hits) else "WARN"
         print(
             f"| {keyword} | {mysql_avg:.1f} ms | {mysql_min:.1f} ms | "
             f"{es_avg:.1f} ms | {es_min:.1f} ms | {es_hits} | "

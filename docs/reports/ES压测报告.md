@@ -76,17 +76,18 @@ POST /scenic_bigdata_v1/_search
 
 ---
 
-## 三、本机复测结果（待填入）
-
-> 在目标机器按 §四 步骤跑完后，把 `benchmark.py` 输出的 Markdown 表格粘贴到此处。
+## 三、本机复测结果（2026-12-03）
 
 | 关键词 | MySQL LIKE 平均 | MySQL LIKE 最小 | ES 平均 | ES 最小 | 命中数 | 加速比 | 一致 |
 |---|---:|---:|---:|---:|---:|---:|:---:|
-| 冰川 | — | — | — | — | — | — | — |
-| 古城 | — | — | — | — | — | — | — |
-| 温泉 | — | — | — | — | — | — | — |
+| 冰川 | 624.0 ms | 604.1 ms | 24.4 ms | 4.6 ms | 4,899 | 25.6x | PASS |
+| 古城 | 621.7 ms | 601.9 ms | 9.4 ms | 4.5 ms | 10,071 | 66.1x | PASS |
+| 温泉 | 635.1 ms | 591.3 ms | 10.2 ms | 4.5 ms | 12,038 | 62.5x | PASS |
 
-（运行 `python benchmark.py --keywords 冰川 古城 温泉 --rounds 5 > result.md`，把表格合并进来。）
+实测两边均为 1,000,000 条；结果取每个关键词 5 轮平均值，命中数一致。
+本机 MySQL 使用 Docker 容器内客户端，主机映射端口为 3307。
+
+> **分词器说明：** 本次环境无法从 GitHub 下载 Elasticsearch IK 插件，因此独立压测索引使用 Elasticsearch 内置的 2 字 bigram 分析器。该设置对本次三个双字关键词实现精确子串命中，命中数与 MySQL `LIKE` 一致；它不等同于业务索引的 IK 分词配置，也不代表 IK 场景下的性能结果。
 
 ---
 
@@ -97,22 +98,39 @@ POST /scenic_bigdata_v1/_search
 cd scripts/es
 python gen_big_data.py --count 1000000 --seed 42 --out-dir ./data
 
-# 2. 灌 MySQL（约 1-3 分钟）
+# 2. 创建/验证无额外插件的双字 bigram 压测索引
+python create_bigdata_index.py --url http://127.0.0.1:9200 --index scenic_bigdata_v1
+
+# 3. 灌 MySQL（约 1-3 分钟）
 mysql -uroot -p travel_agent_db < data/bigdata_1000000.sql
 
-# 3. 灌 ES（分批 bulk + refresh，约 2-5 分钟）
+# 4. 灌 ES（分批 bulk + refresh，约 2-5 分钟）
 python bulk_import.py --file data/bigdata_1000000.ndjson --index scenic_bigdata_v1
 
-# 4. 压测对比（5 轮取平均）
+# 5. 压测对比（5 轮取平均）
 python benchmark.py --keywords 冰川 古城 温泉 --rounds 5 \
-  --db-name travel_agent_db --db-user root --es-index scenic_bigdata_v1
+  --db-name travel_agent_db --db-user root --mysql-container deploy-mysql-1 \
+  --es-index scenic_bigdata_v1
 ```
+
+Windows PowerShell 下从仓库根目录运行容器压测：
+
+```powershell
+$line = Get-Content .\deploy\.env | Where-Object { $_ -like 'DB_PASSWORD=*' } | Select-Object -First 1
+$env:MYSQL_PWD = $line.Substring('DB_PASSWORD='.Length)
+python .\scripts\es\benchmark.py --keywords 冰川 古城 温泉 --rounds 5 `
+  --db-name travel_agent_db --db-user root --mysql-container deploy-mysql-1 `
+  --es-index scenic_bigdata_v1
+Remove-Item Env:MYSQL_PWD
+```
+
+脚本会将该变量传递给容器内的 MySQL 客户端，并强制使用 `utf8mb4`，避免中文 LIKE 查询字符集不一致。
 
 ---
 
-## 五、结论（预期）
+## 五、结论
 
-1. **MySQL LIKE 前置 `%` 无法用 B+Tree 索引**，必须全表扫描 100 万行；数据量线性增长时耗时线性上升。
-2. **ES 倒排索引**把"词 → 文档 ID 列表"预先建好，查询时直接定位 5000 个 ID，与总数据量关系不大；命中率越低，优势越明显。
-3. 两侧命中数一致，证明 bulk 导入完整、refresh 生效、数据无丢失。
+1. **MySQL LIKE 前置 `%` 无法用 B+Tree 索引**，需扫描 100 万行；本次三词平均约 622–635 ms。
+2. **ES 倒排索引**在本次 bigram 配置下平均约 9–24 ms，加速约 25.6–66.1 倍；该数字只适用于本次机器、数据和分析器配置。
+3. 两边各有 1,000,000 条记录，三组关键词命中数一致；bulk 导入成功且 refresh 后可查询。
 4. 因此：业务库做事务与精确查询，ES 做全文检索与聚合分析，二者分工（对应任务卡 T3 的"数据同步"要求）。

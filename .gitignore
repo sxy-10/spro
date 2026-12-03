@@ -42,6 +42,7 @@ Thumbs.db
 # Python 残留
 __pycache__/
 *.pyc
+scripts/es/data/
 
 # 演示原型目录（团队约定：demo 不修改、不入库）
 demo/

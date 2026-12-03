@@ -114,13 +114,13 @@ def main() -> int:
     es_count = count_response.get("count", 0)
     print(f"[S3/T6] ES 文档数：{es_count:,}，导入条数：{total:,}")
     if es_count >= total:
-        print("[S3/T6] ✅ 数量一致（索引中可能包含历史数据）")
+        print("[S3/T6] PASS 数量一致（索引中可能包含历史数据）")
     else:
-        print(f"[S3/T6] ⚠️ 数量不一致，差 {total - es_count:,} 条，请检查 {error_log}")
+        print(f"[S3/T6] WARN 数量不一致，差 {total - es_count:,} 条，请检查 {error_log}")
         return 2
 
     if failed > 0:
-        print(f"[S3/T6] ⚠️ 有 {failed} 条失败，明细见 {error_log}")
+        print(f"[S3/T6] WARN 有 {failed} 条失败，明细见 {error_log}")
     return 0 if failed == 0 else 3
 
 
