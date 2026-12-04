@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Card, Input, Modal, Radio, Select, Space, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, Card, Form, Input, Modal, Radio, Select, Space, Tag, Typography, message } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { api, ApiError, qs } from '../../lib/http'
 import type { AuditRow, AuditType, PageResult } from '../../lib/types'
 import { useAuth } from '../../lib/auth'
+import { DataTable, PageHeader, SearchForm } from '../../components/common'
 
 const { Text } = Typography
 
@@ -28,6 +29,15 @@ const AUDIT_ACTION_CODE: Record<AuditType, string> = {
   souvenir: 'route:souvenir:audit',
 }
 
+/** 查询默认值：重置时表单与真实查询条件必须同时回到这里。 */
+const DEFAULTS = { type: 'route', auditStatus: 'PENDING', keyword: '' } as const
+
+interface AuditFilter {
+  type: AuditType
+  auditStatus: string
+  keyword: string
+}
+
 interface AuditForm {
   open: boolean
   type: AuditType
@@ -38,6 +48,7 @@ interface AuditForm {
 
 export default function AuditsPage() {
   const { can } = useAuth()
+  const [auditForm] = Form.useForm<AuditFilter>()
   const [type, setType] = useState<AuditType>('route')
   const [auditStatus, setAuditStatus] = useState('PENDING')
   const [keyword, setKeyword] = useState('')
@@ -101,112 +112,131 @@ export default function AuditsPage() {
   const canAct = can(AUDIT_ACTION_CODE[type])
 
   return (
-    <Card
-      title="内容审核"
-      extra={
-        <Space>
-          <Select
-            placeholder="审核状态"
-            style={{ width: 110 }}
-            value={auditStatus}
-            onChange={(value) => {
-              setAuditStatus(value)
-              setPage(1)
-            }}
-            options={Object.entries(AUDIT_STATUS)
-              .filter(([value]) => value !== 'NONE')
-              .map(([value, meta]) => ({ value, label: meta.text }))}
-          />
-          <Input.Search
-            allowClear
-            placeholder="标题 / 编号"
-            style={{ width: 200 }}
-            onSearch={(value) => {
-              setKeyword(value.trim())
-              setPage(1)
-            }}
-          />
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading} />
-        </Space>
-      }
-    >
-      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
-      <Radio.Group
-        value={type}
-        onChange={(e) => {
-          setType(e.target.value as AuditType)
-          setPage(1)
-        }}
-        style={{ marginBottom: 16 }}
-        optionType="button"
-        buttonStyle="solid"
-        options={[
-          { value: 'route', label: '旅游线路' },
-          { value: 'souvenir', label: '本地特产' },
-        ]}
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <PageHeader
+        title="内容审核"
+        description="商家提交的旅游线路与本地特产审核；通过自动上架，驳回理由回传商家"
+        extra={
+          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+            刷新
+          </Button>
+        }
       />
+
+      <Card>
+        <SearchForm<AuditFilter>
+          form={auditForm}
+          initialValues={{ ...DEFAULTS }}
+          loading={loading}
+          onSearch={(values) => {
+            setType(values.type)
+            setAuditStatus(values.auditStatus)
+            setKeyword(values.keyword?.trim() ?? '')
+            setPage(1)
+          }}
+          onReset={() => {
+            setType(DEFAULTS.type)
+            setAuditStatus(DEFAULTS.auditStatus)
+            setKeyword('')
+            setPage(1)
+          }}
+        >
+          <Form.Item<AuditFilter> name="type" label="审核对象">
+            <Radio.Group
+              optionType="button"
+              buttonStyle="solid"
+              options={[
+                { value: 'route', label: '旅游线路' },
+                { value: 'souvenir', label: '本地特产' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item<AuditFilter> name="auditStatus" label="审核状态">
+            <Select
+              style={{ width: 140 }}
+              options={[
+                { value: 'ALL', label: '全部' },
+                ...Object.entries(AUDIT_STATUS)
+                  .filter(([value]) => value !== 'NONE')
+                  .map(([value, meta]) => ({ value, label: meta.text })),
+              ]}
+            />
+          </Form.Item>
+          <Form.Item<AuditFilter> name="keyword" label="关键词">
+            <Input allowClear placeholder="标题 / 编号" style={{ width: 220 }} />
+          </Form.Item>
+        </SearchForm>
+      </Card>
+
       {!canAct && (
         <Alert
           type="info"
           showIcon
           message="当前账号无审核权限（需 route:line:audit / route:souvenir:audit），只能查看"
-          style={{ marginBottom: 12 }}
         />
       )}
-      <Table<AuditRow>
-        rowKey="product_id"
-        loading={loading}
-        dataSource={rows}
-        pagination={{
-          current: page,
-          pageSize: size,
-          total,
-          showSizeChanger: true,
-          showTotal: (value) => `共 ${value} 条`,
-          onChange: (nextPage, nextSize) => {
-            setPage(nextPage)
-            setSize(nextSize)
-          },
-        }}
-        columns={[
-          { title: '编号', dataIndex: 'product_no', width: 140, render: (v: string) => <Text code>{v}</Text> },
-          { title: '标题', dataIndex: 'title', ellipsis: true },
-          { title: type === 'route' ? '目的地' : '品类', dataIndex: 'destination', width: 100 },
-          { title: '所属机构', dataIndex: 'agency_name', width: 150, ellipsis: true },
-          { title: '价格', dataIndex: 'price', width: 100, align: 'right', render: (v: string) => `¥${v}` },
-          {
-            title: '审核状态',
-            dataIndex: 'audit_status',
-            width: 90,
-            render: (v: AuditRow['audit_status']) => <Tag color={AUDIT_STATUS[v]?.color}>{AUDIT_STATUS[v]?.text ?? v}</Tag>,
-          },
-          {
-            title: '上架状态',
-            dataIndex: 'product_status',
-            width: 90,
-            render: (v: string) => <Tag color={PRODUCT_STATUS[v]?.color}>{PRODUCT_STATUS[v]?.text ?? v}</Tag>,
-          },
-          {
-            title: '审核备注',
-            dataIndex: 'audit_remark',
-            ellipsis: true,
-            render: (v: string | null) => v || '—',
-          },
-          { title: '提交时间', dataIndex: 'submitted_at', width: 170, render: fmtTime },
-          {
-            title: '操作',
-            width: 110,
-            render: (_, row) =>
-              canAct && row.audit_status === 'PENDING' ? (
-                <Button type="link" size="small" onClick={() => openAudit(row)}>
-                  审核
-                </Button>
-              ) : (
-                <Text type="secondary">—</Text>
-              ),
-          },
-        ]}
-      />
+
+      <Card title={`${type === 'route' ? '旅游线路' : '本地特产'}审核列表`}>
+        <DataTable<AuditRow>
+          rowKey="product_id"
+          loading={loading}
+          error={error}
+          onRetry={() => void load()}
+          dataSource={rows}
+          emptyText="暂无符合筛选条件的内容"
+          scroll={{ x: 1100 }}
+          pagination={{
+            current: page,
+            pageSize: size,
+            total,
+            showSizeChanger: true,
+            showTotal: (value) => `共 ${value} 条`,
+            onChange: (nextPage, nextSize) => {
+              setPage(nextPage)
+              setSize(nextSize)
+            },
+          }}
+          columns={[
+            { title: '编号', dataIndex: 'product_no', width: 140, render: (v: string) => <Text code>{v}</Text> },
+            { title: '标题', dataIndex: 'title', ellipsis: true },
+            { title: type === 'route' ? '目的地' : '品类', dataIndex: 'destination', width: 100 },
+            { title: '所属机构', dataIndex: 'agency_name', width: 150, ellipsis: true },
+            { title: '价格', dataIndex: 'price', width: 100, align: 'right', render: (v: string) => `¥${v}` },
+            {
+              title: '审核状态',
+              dataIndex: 'audit_status',
+              width: 90,
+              render: (v: AuditRow['audit_status']) => <Tag color={AUDIT_STATUS[v]?.color}>{AUDIT_STATUS[v]?.text ?? v}</Tag>,
+            },
+            {
+              title: '上架状态',
+              dataIndex: 'product_status',
+              width: 90,
+              render: (v: string) => <Tag color={PRODUCT_STATUS[v]?.color}>{PRODUCT_STATUS[v]?.text ?? v}</Tag>,
+            },
+            {
+              title: '审核备注',
+              dataIndex: 'audit_remark',
+              ellipsis: true,
+              render: (v: string | null) => v || '—',
+            },
+            { title: '提交时间', dataIndex: 'submitted_at', width: 170, render: fmtTime },
+            {
+              title: '操作',
+              width: 110,
+              render: (_, row) =>
+                canAct && row.audit_status === 'PENDING' ? (
+                  <Button type="link" size="small" onClick={() => openAudit(row)}>
+                    审核
+                  </Button>
+                ) : (
+                  <Text type="secondary">—</Text>
+                ),
+            },
+          ]}
+        />
+      </Card>
+
       <Modal
         title={`审核${form.type === 'route' ? '线路' : '特产'}：${form.row?.title ?? ''}`}
         open={form.open}
@@ -235,11 +265,11 @@ export default function AuditsPage() {
             value={form.remark}
             onChange={(e) => setForm((prev) => ({ ...prev, remark: e.target.value }))}
           />
-          <Text type="secondary" style={{ fontSize: 12 }}>
+          <Text type="secondary" style={{ fontSize: 'var(--ops-font-size-xs)' }}>
             通过后产品状态自动置为在售；驳回则维持现态并把理由回传给提交商家。
           </Text>
         </Space>
       </Modal>
-    </Card>
+    </Space>
   )
 }

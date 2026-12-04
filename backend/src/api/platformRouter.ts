@@ -187,13 +187,15 @@ platform.get('/platform/agencies/:id', requireAction('system:agency', 'query'), 
 platform.get('/platform/audits', requireAction('analytics:platform', 'query'), run(async (req, res) => {
   const p = page(req.query, ['updated_at', 'created_at'], {
     type: z.enum(['route', 'souvenir']).default('route'),
-    audit_status: z.enum(['NONE', 'PENDING', 'APPROVED', 'REJECTED']).default('PENDING'),
+    // ALL = 不按审核状态过滤（前端"全部"选项）
+    audit_status: z.enum(['NONE', 'PENDING', 'APPROVED', 'REJECTED', 'ALL']).default('PENDING'),
     keyword: z.string().max(50).optional()
   });
   const conds = ['1=1'];
   const params: unknown[] = [];
+  if (p.audit_status !== 'ALL') { conds.push(`t.audit_status='${p.audit_status}'`); }
   if (p.keyword) { conds.push('(t.title LIKE ? OR t.product_no LIKE ?)'); params.push(`%${p.keyword}%`, `%${p.keyword}%`); }
-  const where = ` WHERE t.audit_status='${p.audit_status}' ${conds[0] !== '1=1' ? `AND ${conds[1]}` : ''}`;
+  const where = ` WHERE ${conds.join(' AND ')}`;
   // 排序字段限定到产品表，避免与 travel_agency 同名列二义
   const sortField = p.sort.replace(/^-/, '');
   const p2 = { ...p, sort: p.sort.replace(sortField, sortField === 'created_at' ? 't.created_at' : sortField === 'updated_at' ? 't.updated_at' : sortField) };

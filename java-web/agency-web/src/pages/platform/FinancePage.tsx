@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Card, Col, Popconfirm, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd'
+import { Button, Card, Col, Form, Popconfirm, Row, Select, Space, Statistic, Tag, Typography, message } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { api, ApiError, qs } from '../../lib/http'
 import type { FinanceSummary, PageResult, RefundRow, SettlementRow } from '../../lib/types'
 import { Permission } from '../../components/Permission'
+import { DataTable, PageHeader, SearchForm } from '../../components/common'
 
 const { Text } = Typography
 
@@ -70,61 +71,81 @@ export default function FinancePage() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      {error && <Alert type="error" showIcon message="财务数据加载失败" description={error} closable onClose={() => setError(null)} />}
+      <PageHeader
+        title="财务结算"
+        description="平台 GMV、机构结算单与退款监控；确认结算为不可逆操作"
+        extra={
+          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+            刷新
+          </Button>
+        }
+      />
 
-      <Row gutter={16}>
-        <Col span={4}>
+      <Row gutter={[16, 16]}>
+        <Col xs={24} sm={12} lg={6}>
           <Card><Statistic title="平台总 GMV" value={summary?.total_gmv ?? '0'} prefix="¥" /></Card>
         </Col>
-        <Col span={4}>
+        <Col xs={24} sm={12} lg={6}>
           <Card>
             <Statistic
               title="待结算金额"
               value={summary?.pending_settle ?? '0'}
               prefix="¥"
-              valueStyle={{ color: Number(summary?.pending_settle ?? 0) > 0 ? '#fa8c16' : undefined }}
+              valueStyle={{ color: Number(summary?.pending_settle ?? 0) > 0 ? 'var(--ops-color-warning)' : undefined }}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 'var(--ops-font-size-xs)' }}>
               涉及 {summary?.pending_agencies ?? 0} 家机构
             </Text>
           </Card>
         </Col>
-        <Col span={4}>
+        <Col xs={24} sm={12} lg={6}>
           <Card><Statistic title="已结算金额" value={summary?.settled_amount ?? '0'} prefix="¥" /></Card>
         </Col>
-        <Col span={4}>
+        <Col xs={24} sm={12} lg={6}>
           <Card>
-            <Statistic title="累计退款" value={summary?.refund_amount ?? '0'} prefix="¥" valueStyle={{ color: '#cf1322' }} />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Statistic
+              title="累计退款"
+              value={summary?.refund_amount ?? '0'}
+              prefix="¥"
+              valueStyle={{ color: 'var(--ops-color-danger)' }}
+            />
+            <Text type="secondary" style={{ fontSize: 'var(--ops-font-size-xs)' }}>
               共 {summary?.refund_count ?? 0} 单
             </Text>
           </Card>
         </Col>
       </Row>
 
-      <Card
-        title="结算单"
-        extra={
-          <Space>
+      <Card title="结算单">
+        <SearchForm<{ status?: string }>
+          loading={loading}
+          onSearch={(values) => {
+            setStatus(values.status || undefined)
+            setPage(1)
+          }}
+          onReset={() => {
+            setStatus(undefined)
+            setPage(1)
+          }}
+        >
+          <Form.Item<{ status?: string }> name="status" label="结算状态">
             <Select
               allowClear
-              placeholder="结算状态"
-              style={{ width: 120 }}
-              value={status}
-              onChange={(value) => {
-                setStatus(value)
-                setPage(1)
-              }}
+              placeholder="全部状态"
+              style={{ width: 160 }}
               options={Object.entries(SETTLE_STATUS).map(([value, meta]) => ({ value, label: meta.text }))}
             />
-            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading} />
-          </Space>
-        }
-      >
-        <Table<SettlementRow>
+          </Form.Item>
+        </SearchForm>
+
+        <DataTable<SettlementRow>
           rowKey="settlement_id"
           loading={loading}
+          error={error}
+          onRetry={() => void load()}
           dataSource={rows}
+          emptyText="暂无结算单"
+          scroll={{ x: 1620 }}
           pagination={{
             current: page,
             pageSize: size,
@@ -149,7 +170,7 @@ export default function FinancePage() {
               render: (_, row) => (
                 <span>
                   ¥{row.commission_amount}
-                  <Text type="secondary" style={{ fontSize: 12 }}>
+                  <Text type="secondary" style={{ fontSize: 'var(--ops-font-size-xs)' }}>
                     {' '}
                     （{Number(row.commission_rate) * 100}%）
                   </Text>
@@ -203,13 +224,15 @@ export default function FinancePage() {
         />
       </Card>
 
-      <Card title="最近退款（20 条）" size="small">
-        <Table<RefundRow>
+      <Card title={`最近退款（${refunds.length} 条）`} size="small">
+        <DataTable<RefundRow>
           rowKey="order_no"
           size="small"
           pagination={false}
+          loading={loading}
           dataSource={refunds}
-          locale={{ emptyText: '暂无退款记录' }}
+          emptyText="暂无退款记录"
+          scroll={{ x: 760 }}
           columns={[
             { title: '订单号', dataIndex: 'order_no', render: (v: string) => <Text code>{v}</Text> },
             { title: '客户', dataIndex: 'customer', render: (v: string | null) => v || '—' },

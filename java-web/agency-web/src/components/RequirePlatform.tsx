@@ -8,7 +8,7 @@ import { useAuth } from '../lib/auth'
  * 双层闸门的体验层——真正的数据闸门在 Node 的 requireAction（403）；
  * 这里拦掉「手敲 URL 看到平台空壳」的情况，避免误导。
  */
-const PLATFORM_ACCESS_CODES = [
+export const PLATFORM_ACCESS_CODES = [
   'analytics:platform:query', // 总览 / 订单监督 / 内容审核 / 数据分析
   'finance:platform:query', // 财务结算
   'system:agency:query', // 旅行社管理 / 系统参数

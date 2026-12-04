@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Card, Drawer, message, Space, Spin, Table, Tag, Tree } from 'antd'
+import { Alert, Button, Card, Drawer, Empty, message, Space, Spin, Tag, Tree, Typography } from 'antd'
 import { ReloadOutlined, SafetyOutlined } from '@ant-design/icons'
-import type { ColumnsType } from 'antd/es/table'
 import type { DataNode } from 'antd/es/tree'
 import { api, ApiError, qs } from '../../lib/http'
 import type { MenuNode, PageResult, RoleRow } from '../../lib/types'
-
-/** /v1/permissions 的按钮节点（types.ts 里已声明 PermissionButton，这里直接 import 也行） */
 import type { PermissionsPayload } from '../../lib/types'
+import { DataTable, PageHeader } from '../../components/common'
+
+const { Text } = Typography
+
+/**
+ * platform 侧 RolesPage —— 角色权限。
+ * 权限树选中逻辑、权限码口径与保存接口保持原实现（操作方案第 8 节：只动外壳，不动闸门）。
+ */
 
 /** 把 Node 的"菜单树 + 扁平按钮"拼成 antd Tree 要的 DataNode 结构：
  *  按钮按 parent_id 挂回所属菜单节点下面。没有父级的按钮丢弃（本项目没有这种数据，防御一下）。 */
@@ -54,7 +59,7 @@ function leafKeys(nodes: DataNode[], into: Set<string>): void {
 }
 
 export default function RolesPage() {
-  // ---- 角色列表状态（与 OrdersPage 同一套骨架） ----
+  // ---- 角色列表状态 ----
   const [rows, setRows] = useState<RoleRow[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -108,7 +113,8 @@ export default function RolesPage() {
       // 已授权 id 里，只有真实存在且是叶子的才进勾选态；孤儿 id（权限被删过）自动忽略
       setCheckedKeys(granted.permission_ids.filter((id) => leaves.has(id)))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : String(e))
+      const text = e instanceof ApiError ? e.message : String(e)
+      message.error('权限数据加载失败：' + text)
       setDrawerRole(null)
     } finally {
       setLoadingTree(false)
@@ -117,7 +123,7 @@ export default function RolesPage() {
 
   /** 保存：全量覆盖。Node 会补祖先菜单、清 Casbin 缓存、写审计日志 */
   async function savePermissions() {
-    if (!drawerRole) return
+    if (!drawerRole || saving) return
     setSaving(true)
     setSaveError(null)
     try {
@@ -132,58 +138,68 @@ export default function RolesPage() {
     } catch (e) {
       const text = e instanceof ApiError ? `${e.message}（HTTP ${e.status}）` : String(e)
       setSaveError(text)
-      message.error('保存失败：' + text)
     } finally {
       setSaving(false)
     }
   }
 
-  const columns: ColumnsType<RoleRow> = [
-    { title: '角色名', dataIndex: 'name', width: 160 },
-    { title: '编码', dataIndex: 'code', width: 160, render: (v: string) => <Tag color="geekblue">{v}</Tag> },
-    { title: '描述', dataIndex: 'description', ellipsis: true, render: (v: string | null) => v || '—' },
-    {
-      title: '状态', dataIndex: 'status', width: 100,
-      render: (v: string) => <Tag color={v === 'ENABLED' ? 'green' : 'default'}>{v}</Tag>,
-    },
-    { title: '成员数', dataIndex: 'user_count', width: 90 },
-    { title: '权限数', dataIndex: 'permission_count', width: 90 },
-    {
-      title: '操作', width: 120,
-      render: (_, row) => (
-        <a onClick={() => void openPermissions(row)}>
-          <SafetyOutlined /> 配置权限
-        </a>
-      ),
-    },
-  ]
-
   return (
-    <Card
-      title="角色与权限"
-      extra={<Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading} />}
-    >
-      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
-      <Table<RoleRow>
-        rowKey="role_id"
-        loading={loading}
-        dataSource={rows}
-        pagination={{
-          current: page, pageSize: size, total,
-          showTotal: (value) => `共 ${value} 条`,
-          onChange: (nextPage, nextSize) => { setPage(nextPage); setSize(nextSize) },
-        }}
-        columns={columns}
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <PageHeader
+        title="角色权限"
+        description="角色列表与权限树配置；权限码是 Casbin 真闸门，保存后受影响账号需重新登录生效"
+        extra={
+          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+            刷新
+          </Button>
+        }
       />
+
+      <Card title="角色列表">
+        <DataTable<RoleRow>
+          rowKey="role_id"
+          loading={loading}
+          error={error}
+          onRetry={() => void load()}
+          dataSource={rows}
+          emptyText="暂无角色"
+          scroll={{ x: 880 }}
+          pagination={{
+            current: page, pageSize: size, total,
+            showTotal: (value) => `共 ${value} 条`,
+            onChange: (nextPage, nextSize) => { setPage(nextPage); setSize(nextSize) },
+          }}
+          columns={[
+            { title: '角色名', dataIndex: 'name', width: 160 },
+            { title: '编码', dataIndex: 'code', width: 160, render: (v: string) => <Tag color="geekblue">{v}</Tag> },
+            { title: '描述', dataIndex: 'description', ellipsis: true, render: (v: string | null) => v || '—' },
+            {
+              title: '状态', dataIndex: 'status', width: 100,
+              render: (v: string) => <Tag color={v === 'ENABLED' ? 'green' : 'default'}>{v === 'ENABLED' ? '启用' : '停用'}</Tag>,
+            },
+            { title: '成员数', dataIndex: 'user_count', width: 90, align: 'right' },
+            { title: '权限数', dataIndex: 'permission_count', width: 90, align: 'right' },
+            {
+              title: '操作', width: 120,
+              render: (_, row) => (
+                <a onClick={() => void openPermissions(row)}>
+                  <SafetyOutlined /> 配置权限
+                </a>
+              ),
+            },
+          ]}
+        />
+      </Card>
 
       <Drawer
         title={drawerRole ? `配置权限：${drawerRole.name}（${drawerRole.code}）` : '配置权限'}
         width={480}
         open={drawerRole !== null}
-        onClose={() => setDrawerRole(null)}
+        onClose={() => { if (!saving) setDrawerRole(null) }}
+        maskClosable={!saving}
         extra={
           <Space>
-            <Button onClick={() => setDrawerRole(null)}>取消</Button>
+            <Button disabled={saving} onClick={() => setDrawerRole(null)}>取消</Button>
             <Button type="primary" loading={saving} onClick={() => void savePermissions()}>保存</Button>
           </Space>
         }
@@ -191,8 +207,25 @@ export default function RolesPage() {
         {saveError && (
           <Alert type="error" showIcon message="保存失败" description={saveError} style={{ marginBottom: 12 }} />
         )}
-        {loadingTree ? <Spin /> : <Tree checkable defaultExpandAll treeData={treeData} checkedKeys={checkedKeys} onCheck={(keys) => setCheckedKeys(keys as string[])} />}
+        {loadingTree ? (
+          <div style={{ textAlign: 'center', padding: '32px 0' }}><Spin /></div>
+        ) : treeData.length === 0 ? (
+          <Empty description="暂无可配置的权限节点" />
+        ) : (
+          <Tree
+            checkable
+            defaultExpandAll
+            treeData={treeData}
+            checkedKeys={checkedKeys}
+            onCheck={(keys) => setCheckedKeys(keys as string[])}
+          />
+        )}
+        {!loadingTree && treeData.length > 0 && (
+          <Text type="secondary" style={{ fontSize: 'var(--ops-font-size-xs)', display: 'block', marginTop: 12 }}>
+            只回传叶子节点权限，祖先菜单由服务端自动补齐。
+          </Text>
+        )}
       </Drawer>
-    </Card>
+    </Space>
   )
 }

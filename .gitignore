@@ -54,3 +54,6 @@ demo/
 # Maven / Flink 构建产物
 flink/target/
 target/
+
+# 本地临时诊断/流水线输出
+output/
