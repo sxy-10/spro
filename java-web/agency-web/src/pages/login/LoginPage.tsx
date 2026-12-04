@@ -44,11 +44,14 @@ export default function LoginPage() {
       await api.post('/api/auth/login', values, { 'X-Captcha-Id': captcha.captcha_id })
       const nextMe = await refresh()
       // 落点不能用渲染闭包里的 me（登录前是 null），要用 refresh 返回的最新会话
+      // from 排除 "/"：根路径本身已按权限分流，带它回来会绕过这次分流
+      const from = (location.state as { from?: string } | null)?.from
       const target =
-        (location.state as { from?: string } | null)?.from ??
-        (nextMe?.buttons.some((b) => b.code === 'system:agency:query')
-          ? '/platform/overview'
-          : '/agency/dashboard')
+        from && from !== '/'
+          ? from
+          : nextMe?.buttons.some((b) => b.code === 'system:agency:query')
+            ? '/platform/overview'
+            : '/agency/dashboard'
       navigate(target, { replace: true })
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e))

@@ -106,7 +106,12 @@ export default function AppLayout() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider theme="light" width={200} breakpoint="lg">
+      <Sider
+        theme="light"
+        width={200}
+        breakpoint="lg"
+        style={{ position: 'sticky', top: 0, height: '100vh', overflowY: 'auto' }}
+      >
         <div style={{ padding: '18px 16px 10px', fontWeight: 600 }}>
           {isPlatform ? '平台管理后台' : '旅行社工作台'}
         </div>

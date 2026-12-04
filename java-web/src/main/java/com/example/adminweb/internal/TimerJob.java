@@ -71,7 +71,7 @@ public class TimerJob implements Job {
         } catch (Exception error) {
             long cost = System.currentTimeMillis() - startedAtMillis;
             String reason = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
-            log.error("定时任务 失败 task={} 耗时={}ms 原因={}", task, cost, reason);
+            log.error("定时任务 失败 task={} 耗时={}ms 原因={}", task, cost, reason, error);
             status.record(new TimerStatusRegistry.Run(task, startedAt, cost, false,
                     TimerStatusRegistry.abbreviate(reason)));
             // 有意不 throw：把失败留在本任务，其他三个照常按自己的 cron 跑

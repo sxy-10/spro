@@ -8,6 +8,7 @@ import AppLayout from './components/AppLayout'
 import RequireAuth from './components/RequireAuth'
 import { RequirePlatform } from './components/RequirePlatform'
 import LoginPage from './pages/login/LoginPage'
+import RootRedirect from './components/RootRedirect'
 import DashboardPage from './pages/agency/DashboardPage'
 import RoutesPage from './pages/agency/RoutesPage'
 import RouteFormPage from './pages/agency/RouteFormPage'
@@ -91,7 +92,7 @@ export default function App() {
       </Route>
       <Route path="/403" element={<ForbiddenPage />} />
       <Route path="/500" element={<ServerErrorPage />} />
-      <Route path="/" element={<Navigate to="/agency/dashboard" replace />} />
+      <Route path="/" element={<RootRedirect />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
