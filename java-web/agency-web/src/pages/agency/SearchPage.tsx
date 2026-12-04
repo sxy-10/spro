@@ -49,7 +49,7 @@ import type {
 } from '../../lib/searchTypes'
 import '../../styles/search.css'
 
-const { Text, Title } = Typography
+const { Paragraph, Text, Title } = Typography
 
 const DEFAULT_QUERY: SearchQuery = {
   keyword: '',
@@ -384,7 +384,7 @@ export default function SearchPage() {
               <>
                 <SearchResultList
                   hits={result.hits}
-                  loading={state === 'loading'}
+                  loading={false}
                   query={query}
                   onSortChange={(sort) => patchQuery({ sort })}
                   onOpen={setActiveHit}
@@ -423,7 +423,7 @@ export default function SearchPage() {
             <Paragraph>
               <HighlightText fragments={activeHit.highlight?.intro} fallback={activeHit.source.intro} maxFragments={4} />
             </Paragraph>
-            {activeHit.explanation && (
+            {activeHit.explanation !== null && (
               <pre className="search-explain">{JSON.stringify(activeHit.explanation, null, 2)}</pre>
             )}
           </Space>
