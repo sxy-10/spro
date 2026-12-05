@@ -57,3 +57,6 @@ target/
 
 # 本地临时诊断/流水线输出
 output/
+
+# Capacitor Android 平台（本地 npx cap add android 生成，含本机 SDK 路径与构建产物，团队用 cap sync 重建）
+frontend/android/
