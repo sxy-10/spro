@@ -78,21 +78,18 @@
      });
    }
  
-   /** 对单会话消息进行排序（seq > 0 升序排前，未落库 seq=0 的按 createdAt 升序排后） */
-   private sortMessages(list: ImStoreMessage[]): ImStoreMessage[] {
-     return list.sort((a, b) => {
-       if (a.seq > 0 && b.seq > 0) {
-         return a.seq - b.seq;
-       }
-       if (a.seq > 0 && b.seq === 0) {
-         return -1;
-       }
-       if (a.seq === 0 && b.seq > 0) {
-         return 1;
-       }
-       return a.createdAt - b.createdAt;
-     });
-   }
+  /** 对单会话消息排序：一律按发送时间（createdAt）升序，早的在上、晚的在下。
+   *  历史消息与本地乐观消息的 createdAt 都是毫秒时间戳（mergeBatch 里已 new Date().getTime()），
+   *  因此失败/发送中的本地消息也能按真实发送时刻落在正确位置，不会被沉到底部。
+   *  createdAt 相同的极小概率下用 seq 兜底保持稳定顺序。 */
+  private sortMessages(list: ImStoreMessage[]): ImStoreMessage[] {
+    return list.sort((a, b) => {
+      if (a.createdAt !== b.createdAt) {
+        return a.createdAt - b.createdAt;
+      }
+      return a.seq - b.seq;
+    });
+  }
  
    /**
     * 客户端三板斧 1：点击即上屏

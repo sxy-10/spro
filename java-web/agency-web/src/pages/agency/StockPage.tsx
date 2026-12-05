@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Alert, Card, InputNumber, Modal, Select, Space, Table, Tag, Typography, message } from 'antd'
+import { Alert, Card, InputNumber, Modal, Select, Space, Tag, Typography, message } from 'antd'
 import { api, ApiError, qs } from '../../lib/http'
 import type { PageResult, RouteRow, StockAllRow, StockAllView, StockView } from '../../lib/types'
 import { Permission } from '../../components/Permission'
+import { PageHeader } from '../../components/common/PageHeader'
+import { DataTable } from '../../components/common/DataTable'
 
 const { Text } = Typography
 
@@ -25,6 +27,7 @@ export default function StockPage() {
   const [rows, setRows] = useState<StockRow[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [editing, setEditing] = useState<StockRow | null>(null)
   const [seats, setSeats] = useState<number>(0)
   const [busy, setBusy] = useState(false)
@@ -129,54 +132,70 @@ export default function StockPage() {
   async function submit() {
     if (!editing) return
     setBusy(true)
+    setActionError(null)
     try {
       await api.put(`/api/agency/stock/${editing.routeId}`, { travel_date: editing.travelDate, total_seats: seats })
       message.success(`${editing.routeLabel} ${editing.travelDate} 名额已更新为 ${seats}`)
       setEditing(null)
       await loadStock()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : String(e))
+      setActionError(e instanceof ApiError ? e.message : String(e))
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Card
-      title="库存管理"
-      extra={
-        <Space>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {routeId ? '单线路视图' : `全部线路 · ${rows.length} 条`}
-          </Text>
-          <Select
-            showSearch
-            allowClear
-            optionFilterProp="label"
-            style={{ width: 280 }}
-            placeholder="全部线路"
-            value={routeId ?? null}
-            onChange={(value) => setSearchParams(value ? { routeId: value } : {})}
-            options={routes.map((route) => ({ value: route.id, label: `${route.product_no} · ${route.title}` }))}
+    <>
+      <PageHeader
+        title="库存管理"
+        description="按线路/日期维护出行名额；名额只增不减至「已锁定 + 已售出」下限。"
+        extra={
+          <Space size={8} wrap>
+            {/* 线路下拉是视图切换器（改 URL 参数、选完立即生效），不进 SearchForm——见方案第五节第 5 页的偏差说明 */}
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {routeId ? '单线路视图' : `全部线路 · ${rows.length} 条`}
+            </Text>
+            <Select
+              showSearch
+              allowClear
+              optionFilterProp="label"
+              style={{ width: 280 }}
+              placeholder="全部线路"
+              value={routeId ?? null}
+              onChange={(value) => setSearchParams(value ? { routeId: value } : {})}
+              options={routes.map((route) => ({ value: route.id, label: `${route.product_no} · ${route.title}` }))}
+            />
+          </Space>
+        }
+      />
+
+      <Card title="排期库存">
+        {actionError && (
+          <Alert
+            type="error"
+            showIcon
+            message={actionError}
+            style={{ marginBottom: 'var(--ops-space-3)' }}
           />
-        </Space>
-      }
-    >
-      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 12 }}
-        message="名额只能调不能低于「已锁定 + 已售出」；预热/补库存由定时任务负责，本页不提供手动触发。"
-      />
-      <Table<StockRow>
-        rowKey={(row) => `${row.routeId}-${row.travelDate}`}
-        loading={loading}
-        dataSource={rows}
-        pagination={rows.length > 20 ? { pageSize: 20, showSizeChanger: false, showTotal: (t) => `共 ${t} 条` } : false}
-        locale={{ emptyText: routeId ? '该线路未来还没有排期库存' : '还没有任何线路的排期库存' }}
-        columns={columns}
-      />
+        )}
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 'var(--ops-space-3)' }}
+          message="名额只能调不能低于「已锁定 + 已售出」；预热/补库存由定时任务负责，本页不提供手动触发。"
+        />
+        <DataTable<StockRow>
+          rowKey={(row) => `${row.routeId}-${row.travelDate}`}
+          loading={loading}
+          error={error}
+          onRetry={() => void loadStock()}
+          dataSource={rows}
+          emptyText={routeId ? '该线路未来还没有排期库存' : '还没有任何线路的排期库存'}
+          pagination={rows.length > 20 ? { pageSize: 20, showSizeChanger: false, showTotal: (t) => `共 ${t} 条` } : false}
+          columns={columns}
+        />
+      </Card>
 
       <Modal
         title={editing ? `修改 ${editing.routeLabel} ${editing.travelDate} 的名额` : '修改名额'}
@@ -186,7 +205,7 @@ export default function StockPage() {
         okText="保存"
         confirmLoading={busy}
       >
-        <p style={{ marginTop: 0, color: '#8c8c8c' }}>
+        <p style={{ marginTop: 0, color: 'var(--ops-color-text-tertiary)' }}>
           当前已锁定 {editing?.locked ?? 0} 席、已售出 {editing?.sold ?? 0} 席。
         </p>
         <InputNumber
@@ -198,6 +217,6 @@ export default function StockPage() {
           addonAfter="席"
         />
       </Modal>
-    </Card>
+    </>
   )
 }

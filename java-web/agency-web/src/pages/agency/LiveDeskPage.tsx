@@ -10,10 +10,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Tag } from 'antd'
 import { api } from '../../lib/http'
 import { useAuth } from '../../lib/auth'
 import { ImWsClient, type ImMessageFrame, type ImNotifyFrame, type WsConnectionStatus } from '../../lib/imWs'
 import { imStore, type ImStoreMessage } from '../../lib/imStore'
+import { PageHeader } from '../../components/common/PageHeader'
 
 /* ---------------- 接口数据类型 ---------------- */
 
@@ -492,8 +494,26 @@ export default function LiveDeskPage() {
   const conn = wsLabel[wsStatus]
   const isPool = scope === 'pool'
 
+  /** WS 连接状态 → AntD 语义色标签（页头展示用；会话面板内的既有指示器原样保留） */
+  const wsTag: Record<WsConnectionStatus, { text: string; color: string }> = {
+    connected: { text: 'WS 实时在线', color: 'green' },
+    connecting: { text: '连接中…', color: 'processing' },
+    reconnecting: { text: '退避重连中…', color: 'orange' },
+    degraded_polling: { text: '降级长轮询', color: 'orange' },
+    disconnected: { text: '未连接', color: 'red' },
+  }
+
   return (
     <div className="ops-embed">
+      <PageHeader
+        title="在线客服"
+        description="接待游客咨询：待接入、我的会话与快捷回复；断线自动退避重连。"
+        extra={
+          <Tag color={wsTag[wsStatus].color} data-testid="ws-status">
+            ● {wsTag[wsStatus].text}
+          </Tag>
+        }
+      />
       <div className="livedesk">
         {/* 左栏：接待队列 */}
         <aside className="livedesk-conv-panel">
@@ -520,7 +540,9 @@ export default function LiveDeskPage() {
             })}
           </div>
 
-          {loadError && <div className="conv-load-error">⚠️ {loadError}</div>}
+          {loadError && (
+            <Alert type="error" showIcon message={loadError} style={{ margin: 'var(--ops-space-2)' }} />
+          )}
 
           <div className="conv-list">
             {convs.length === 0 && !loadError && (
@@ -608,7 +630,9 @@ export default function LiveDeskPage() {
             </div>
           </header>
 
-          {actionError && <div className="paused-banner error">{actionError}</div>}
+          {actionError && (
+            <Alert type="error" showIcon message={actionError} style={{ margin: 'var(--ops-space-2)' }} />
+          )}
 
           {activeConv && isPool && !activeConv.assignee_id && (
             <div className={`pool-banner ${activeConv.sla_breached ? 'sla' : ''}`}>
