@@ -57,9 +57,25 @@ export function searchHistory(): Promise<{ history: HistoryEntry[] }> {
   return api.get<{ history: HistoryEntry[] }>('/api/search/history')
 }
 
-/** 服务状态（ES 健康 + 同步进度） */
-export function searchStatus(): Promise<SearchStatus> {
-  return api.get<SearchStatus>('/api/search/status')
+/**
+ * 服务状态（ES 健康 + 同步进度）
+ *
+ * Node 的 /v1/search/status 返回的是蛇形字段（doc_count / lag_seconds），
+ * 而页面按 ts 类型读 docCount / lagSeconds；不做这层兼容，状态条上
+ * "文档数""同步延迟"会渲染成空白（pending/dead 字段名恰好一致才没暴露）。
+ */
+export async function searchStatus(): Promise<SearchStatus> {
+  const raw = await api.get<SearchStatus & { sync?: Record<string, unknown> }>('/api/search/status')
+  const sync = raw?.sync as (SearchStatus['sync'] & Record<string, unknown>) | undefined
+  if (!sync) return raw
+  return {
+    ...raw,
+    sync: {
+      ...raw.sync,
+      docCount: (sync.docCount ?? sync.doc_count ?? 0) as number,
+      lagSeconds: (sync.lagSeconds ?? sync.lag_seconds ?? 0) as number
+    }
+  }
 }
 
 /** 全量重建索引（管理操作） */

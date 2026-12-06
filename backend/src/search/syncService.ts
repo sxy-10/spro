@@ -34,7 +34,8 @@ interface OutboxRow extends RowDataPacket {
   entity_type: string;
   entity_id: number;
   op: 'UPSERT' | 'DELETE';
-  payload_json: string;
+  /** JSON 列：mysql2 会直接解析成对象；历史/字符串写法也可能是 string，故两种都兼容 */
+  payload_json: string | Record<string, unknown>;
   status: string;
   retry_count: number;
   created_at: Date;
@@ -125,7 +126,12 @@ export class SearchSyncService {
           deletes.push(docId);
         } else {
           try {
-            const payload = JSON.parse(row.payload_json) as Omit<SearchDocument, 'id' | 'synced_at'>;
+            // payload_json 是 JSON 列；mysql2 默认已反序列化成对象，只有字符串才需要再 parse
+            const payload = (
+              typeof row.payload_json === 'string'
+                ? JSON.parse(row.payload_json)
+                : row.payload_json
+            ) as Omit<SearchDocument, 'id' | 'synced_at'>;
             upserts.push({
               id: docId,
               source: { ...payload, id: docId, synced_at: new Date().toISOString() }
@@ -223,7 +229,7 @@ export class SearchSyncService {
         WHERE p.status IN ('ON_SALE','OFF_SALE')`
     );
     const [poiRows] = await pool.query<RowDataPacket[]>(
-      `SELECT o.id, o.name, o.city_name, o.status, o.category_tag, a.ticket_price_rmb, a.booking_notice
+      `SELECT o.id, o.name, o.city_name, o.status, a.category_tag, a.ticket_price_rmb, a.booking_notice
          FROM poi o LEFT JOIN poi_attraction a ON a.poi_id = o.id
         WHERE o.status = 'ACTIVE'`
     );
