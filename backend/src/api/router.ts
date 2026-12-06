@@ -31,6 +31,8 @@ const planner = new TravelPlannerAgent();
 const credentials = z.object({ mobile, password: z.string().min(8).max(72) }).strict();
 const userFields = 'id AS user_id,nickname,phone,avatar_url,role,default_departure_city,created_at';
 const routeFields = 'id,id AS route_id,product_no,title,destination,default_days,style_tag,base_price_rmb,cover_image_url,status,is_active,created_at';
+// 搜索文档口径：与 syncService.rebuild 的 SELECT 字段保持一致（routeFields 少 agency_id/description）
+const SEARCH_PAYLOAD_FIELDS = 'SELECT id,product_no,title,destination,description,style_tag,base_price_rmb,status,agency_id FROM travel_product WHERE id=?'
 const planFields = 'id,itinerary_no AS plan_id,title,status,version,days_count,start_date,end_date,total_budget_rmb,is_estimated,created_at';
 const orderFields = `id,id AS order_id,product_id AS route_id,travel_date,traveler_count AS people_count,total_amount AS amount,
   CASE status WHEN 'PENDING' THEN 'CREATED' WHEN 'CANCELLED' THEN 'CANCELED' ELSE status END AS status,created_at`;
@@ -541,7 +543,10 @@ api.post('/admin/routes', requirePermission('route:line:add'), run(async(req,res
       [res.locals.user.id, String(rows[0].id), req.method, req.originalUrl, JSON.stringify(rows[0]), res.locals.traceId]
     );
     // S3 双写：与线路 INSERT 同事务写 outbox，ES 同步 worker 会在秒级内建索引
-    await enqueueSearchSync(conn, 'route', String(rows[0].id), 'UPSERT', routeRowToPayload(rows[0]), res.locals.traceId);
+    // 注意：payload 必须按"全量 rebuild 的字段口径"取（含 agency_id/description），
+    // 否则增量文档会比全量文档少字段——机构隔离搜索会因 agency_id 为空而看不到新线路。
+    const [docRows] = await conn.query<RowDataPacket[]>(SEARCH_PAYLOAD_FIELDS, [rows[0].id]);
+    await enqueueSearchSync(conn, 'route', String(rows[0].id), 'UPSERT', routeRowToPayload(docRows[0]), res.locals.traceId);
     return {data:rows[0],status:201};
   });
   await cacheDel('routes:hot');
@@ -588,8 +593,9 @@ api.patch('/admin/routes/:id', requirePermission('route:line:update'), run(async
        VALUES (?, 'UPDATE', 'ROUTE', ?, ?, ?, ?, ?, ?)`,
       [res.locals.user.id, routeId, req.method, req.originalUrl, JSON.stringify(existing[0]), JSON.stringify(updated[0]), res.locals.traceId]
     );
-    // S3 双写：状态/标题/价格任何变更都要反映到 ES
-    await enqueueSearchSync(conn, 'route', routeId, 'UPSERT', routeRowToPayload(updated[0]), res.locals.traceId);
+    // S3 双写：状态/标题/价格任何变更都要反映到 ES（同样按全量字段口径取快照）
+    const [docRows] = await conn.query<RowDataPacket[]>(SEARCH_PAYLOAD_FIELDS, [routeId]);
+    await enqueueSearchSync(conn, 'route', routeId, 'UPSERT', routeRowToPayload(docRows[0]), res.locals.traceId);
     return {data:updated[0]};
   });
   await cacheDel('routes:hot');
