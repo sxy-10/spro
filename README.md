@@ -16,9 +16,8 @@ Android/          C 端 Capacitor Android 工程（Android Studio 打开此目�
 database/         SQL 迁移脚本 01→15（含日志与秒杀窗口）
 deploy/           docker-compose（mysql/redis/kafka）+ Kafka topic 初始化 + 可选 nginx.conf
 docs/             三端实施方案、specs/API_V1.md、plan/ 分工与交接
-prototype/        旧静态原型（旅行社/平台端 18 页），冻结为视觉参照，不再维护
 frontend/src/     C 端 React 客户端源码
-shared-auth/      C 端客户端与旧原型使用的共享认证代码
+shared-auth/      C 端客户端使用的共享认证代码
 ```
 
 ## 快速启动
@@ -53,7 +52,7 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,h
 **密钥只从环境变量读取，不落库、不写前端、不进代码。**
 
 ```bash
-# Windows（用户级，双击 start-backend.bat 也能读到；设置后需重开命令行/资源管理器）
+# Windows（用户级，双击 start-web.bat 也能读到；设置后需重开命令行/资源管理器）
 setx DEEPSEEK_API_KEY "sk-你的密钥"
 
 # macOS / Linux
@@ -111,30 +110,27 @@ cd java-web/agency-web && npm run dev            # 前端 :5174，vite 把 /api 
 登录后按角色进入 `/agency/*`（旅行社管理员）或 `/platform/*`（平台超级管理员）。
 浏览器只持 `JSESSIONID` 与 `XSRF-TOKEN` 两个 Cookie，不保存任何 token，也不做 HMAC 签名。
 
-> **旧原型 `prototype/`**（旅行社端 8 页 + 平台端 9 页，纯静态）已冻结为视觉参照，仅用于对照版式；
-> 新功能一律做在 `java-web/agency-web`，不要再往 `prototype/` 加页面。
 > B 端 SPA 源码统一在 `java-web/agency-web`；旧 `frontend/agency-web` 已迁入新工程并通过验收，**现已删除，不再保留**（历史记录中的旧路径仅作来源说明）。
-> 若要打开参照原型，请另起静态服务在 `:8081`（`npx serve -l 8081 prototype`），避免与 Java 的 `:8080` 冲突。
 
 ## 演示账号（密码均为 `Admin@2026`）
 
-| 账号 | 角色 | 登录后落地页（SPA 路由 / 原型页面） |
+| 账号 | 角色 | 登录后落地页（SPA 路由） |
 |---|---|---|
-| `super` | 平台超级管理员 | `/platform/dashboard`（原型 `platform-dashboard.html`） |
-| `admin` | 四川山水行 · 旅行社管理员 | `/agency/dashboard`（原型 `agency-dashboard.html`） |
+| `super` | 平台超级管理员 | `/platform/dashboard` |
+| `admin` | 四川山水行 · 旅行社管理员 | `/agency/dashboard` |
 | `staff02` | 四川山水行 · 业务专员（只读子集） | `/agency/dashboard` |
 | `yun_admin` | 云南风 · 旅行社管理员 | `/agency/dashboard` |
 | `tourist01`~`tourist04` | 游客（C 端 API） | 被拦截并提示（B 端后台不面向游客） |
 
-> 下表左列是**原型页面名**（`prototype/`，仅作参照）；正式版对应 SPA 路由：`/agency/*`、`/platform/*`，接口由 Java `/api/**` 聚合后转发。
+> 下表左列是页面名，对应 SPA 路由：`/agency/*`、`/platform/*`，接口由 Java `/api/**` 聚合后转发。
 
 ## 页面与接口对照
 
-- 旅行社端：`agency-dashboard / orders / products / customers / guides / finance / settings / ai-plan`
+- 旅行社端：`/agency/dashboard /orders /routes /customers /guides /finance /settings /ai-plan`
   → `GET /admin/dashboard`、`/admin/orders(+confirm)`、`/admin/routes /admin/specialties`、
   `/admin/customers`、`/admin/guides /admin/teams`、`/admin/finance/*`、`/admin/settings /admin/members`、
   `/admin/plan-drafts`、`/plans`
-- 平台端：`platform-dashboard / analytics / agencies / audit / users / orders / finance / ai-service / system`
+- 平台端：`/platform/dashboard /analytics /agencies /audits /users /orders /finance /ai-service /system`
   → `/platform/overview /analytics /agencies /audits /users /orders /finance/* /settlements /ai-service /system-meta`
   及 RBAC：`/roles /permissions /admin/users`
 - 前端契约：统一包络 `{code,message,data,trace_id}`；写请求带 `Idempotency-Key`；401 单飞刷新重放。

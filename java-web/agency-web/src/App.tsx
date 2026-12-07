@@ -80,6 +80,8 @@ export default function App() {
         <Route path="orders" element={<PlatformOrdersPage />} />
         <Route path="finance" element={<FinancePage />} />
         <Route path="analytics" element={<AnalyticsPage />} />
+        {/* 平台超管的实时大屏：复用机构端 BigScreenPage，数据闸门仍是 analytics:live:query */}
+        <Route path="bigscreen" element={<BigScreenPage />} />
         <Route path="agencies" element={<AgenciesPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="audits" element={<AuditsPage />} />
