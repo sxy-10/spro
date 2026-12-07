@@ -39,6 +39,7 @@ Thumbs.db
 # WorkBuddy 工作区数据（非项目文件）
 .workbuddy/
 
+
 # Python 残留
 __pycache__/
 *.pyc
@@ -57,3 +58,6 @@ target/
 
 # 本地临时诊断/流水线输出
 output/
+
+# 本地数据库备份（含真实业务数据，绝不入库）
+backups/
