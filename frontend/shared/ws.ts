@@ -73,10 +73,49 @@
    getLastSeq?: (convId: string | number) => number;
  }
  
- const BACKOFF_STEPS = [1000, 2000, 4000, 8000, 16000, 30000];
- const MAX_CONSECUTIVE_WS_FAILURES_BEFORE_DEGRADE = 3;
- 
- export class ImWsClient {
+const BACKOFF_STEPS = [1000, 2000, 4000, 8000, 16000, 30000];
+const MAX_CONSECUTIVE_WS_FAILURES_BEFORE_DEGRADE = 3;
+
+const textEncoder = new TextEncoder();
+
+const toHex = (buffer: ArrayBuffer): string =>
+  Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** 随机 nonce：后端要求 [A-Za-z0-9-]{16,128} */
+const randomNonce = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `nonce-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+};
+
+/**
+ * 降级通道的 HMAC 签名。
+ *
+ * 后端 core.write() 对**所有登录态写请求**强制校验三件套（X-Timestamp /
+ * X-Nonce / X-Signature），少一个就是 400「参数为空、格式错误或超出允许范围」——
+ * 这条报错完全指不到"缺签名"，极易误判成 body 不合法。
+ * 签名原文必须逐字节等于后端收到的：METHOD\n含/v1的路径\ntimestamp\nnonce\nsha256(body)。
+ */
+const signFallbackRequest = async (
+  method: string,
+  signedPath: string,
+  timestamp: string,
+  nonce: string,
+  bodyText: string,
+  accessToken: string
+): Promise<string> => {
+  const bodyDigest = toHex(await crypto.subtle.digest('SHA-256', textEncoder.encode(bodyText)));
+  const message = [method, signedPath, timestamp, nonce, bodyDigest].join('\n');
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    textEncoder.encode(accessToken),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  return toHex(await crypto.subtle.sign('HMAC', cryptoKey, textEncoder.encode(message)));
+};
+
+export class ImWsClient {
    private options: ImWsClientOptions;
    private socket: WebSocket | null = null;
    private status: WsConnectionStatus = 'disconnected';
@@ -167,45 +206,51 @@
      if (this.isDestroyed) return;
      const token = this.options.getToken();
      if (!token) {
+       this.stopPollingDegrade();
        this.setStatus('disconnected');
        return;
      }
  
      this.clearTimers();
-     if (this.socket) {
+     const previousSocket = this.socket;
+     this.socket = null;
+     if (previousSocket) {
        try {
-         this.socket.close();
+         previousSocket.close();
        } catch {}
-       this.socket = null;
      }
  
-     this.setStatus(this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
+     if (!this.isPollingActive) {
+       this.setStatus(this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
+     }
  
      try {
        const wsUrl = this.resolveWsUrl();
-       this.socket = new WebSocket(wsUrl);
+       const socket = new WebSocket(wsUrl);
+       this.socket = socket;
  
-       this.socket.onopen = () => {
-         this.consecutiveFailures = 0;
-         this.reconnectAttempts = 0;
+       socket.onopen = () => {
+         if (this.socket !== socket || this.isDestroyed) return;
          this.sendAuthFrame();
-         this.startHeartbeat();
        };
  
-       this.socket.onmessage = (event) => {
+       socket.onmessage = (event) => {
+         if (this.socket !== socket || this.isDestroyed) return;
          this.handleIncomingRawMessage(event.data);
        };
  
-       this.socket.onerror = (event) => {
+       socket.onerror = (event) => {
+         if (this.socket !== socket || this.isDestroyed) return;
          console.warn('[ImWsClient] WebSocket 连接错误:', event);
        };
  
-       this.socket.onclose = (event) => {
+       socket.onclose = (event) => {
+         if (this.socket !== socket || this.isDestroyed) return;
          this.handleSocketClose(event.code, event.reason);
        };
      } catch (err) {
        console.error('[ImWsClient] WebSocket 实例化失败:', err);
-       this.scheduleReconnect();
+       this.handleSocketClose(1006, 'connect_failed');
      }
    }
  
@@ -236,6 +281,9 @@
  
      switch (frame.t) {
        case 'auth_ok': {
+         this.consecutiveFailures = 0;
+         this.reconnectAttempts = 0;
+         this.startHeartbeat();
          this.setStatus('connected');
          if (frame.deviceId && this.options.saveDeviceId) {
            this.options.saveDeviceId(frame.deviceId);
@@ -354,7 +402,7 @@
   /** 发送 sync 帧增量对账补齐 */
   public syncMissedMessages(convIdHint?: string | number): void {
     const targetConvId = convIdHint ?? this.options.defaultConvId;
-    if (!targetConvId) return;
+    if (!targetConvId || this.status !== 'connected') return;
     const lastSeq = this.options.getLastSeq ? this.options.getLastSeq(targetConvId) : 0;
     this.sendRaw({
       v: PROTOCOL_VERSION,
@@ -382,13 +430,7 @@
      content: string,
      type: 'TEXT' | 'SYSTEM' = 'TEXT'
    ): boolean {
-     // 若在降级轮询状态，走 HTTP POST 发送
-     if (this.status === 'degraded_polling') {
-       this.sendViaHttpFallback(convId, clientMsgId, content);
-       return true;
-     }
- 
-     return this.sendRaw({
+     const sentViaSocket = this.status === 'connected' && this.sendRaw({
        v: PROTOCOL_VERSION,
        t: 'msg',
        convId: String(convId),
@@ -396,6 +438,13 @@
        type,
        content
      });
+
+     // socket 未就绪（首屏还在 connecting / 刚断线）时帧发不出去，
+     // 直接落 HTTP 兜底，否则这条消息只能等 3s 后被判 failed，用户看到"发送失败"。
+     if (!sentViaSocket) {
+       void this.sendViaHttpFallback(convId, clientMsgId, content);
+     }
+     return true;
    }
  
    /** 发送已读游标确认（ack 帧） */
@@ -430,6 +479,7 @@
  
      // 4003: 鉴权失败，4004: 缺少权限 -> 不自动频繁重连，等用户换 token
      if (code === 4003 || code === 4004) {
+       this.stopPollingDegrade();
        console.warn(`[ImWsClient] 连接被服务端关闭（code=${code}, reason=${reason}），停止自动重连`);
        this.setStatus('disconnected');
        return;
@@ -535,25 +585,59 @@
    ): Promise<void> {
      const token = this.options.getToken();
      if (!token) return;
+
+     const endpoint = `${this.options.apiBaseUrl}/im/messages`;
+     const bodyText = JSON.stringify({
+       conversation_id: String(convId),
+       client_msg_id: clientMsgId,
+       content
+     });
+
+     const headers: Record<string, string> = {
+       'Content-Type': 'application/json',
+       Authorization: `Bearer ${token}`,
+       'Idempotency-Key': clientMsgId
+     };
+
      try {
-       const res = await fetch(`${this.options.apiBaseUrl}/im/messages`, {
+       // apiBaseUrl 可能是 '/v1'（浏览器同源）也可能是 'https://host/v1'（原生壳），
+       // 签名只认路径部分，所以统一取 pathname 再签。
+       let signedPath = endpoint;
+       try {
+         signedPath = new URL(endpoint, 'http://localhost').pathname;
+       } catch {
+         /* 已经是不带协议的路径，直接用 */
+       }
+       headers['X-Timestamp'] = new Date().toISOString();
+       headers['X-Nonce'] = randomNonce();
+       headers['X-Signature'] = await signFallbackRequest(
+         'POST',
+         signedPath,
+         headers['X-Timestamp'],
+         headers['X-Nonce'],
+         bodyText,
+         token
+       );
+     } catch (err) {
+       // 拿不到 crypto.subtle（极老 WebView）时不必硬发——不带签名一定 400，
+       // 交给调用方的 3s 超时把消息标 failed，用户点重发即可。
+       console.error('[ImWsClient] 降级发送签名失败:', err);
+       return;
+     }
+
+     try {
+       const res = await fetch(endpoint, {
          method: 'POST',
-         headers: {
-           'Content-Type': 'application/json',
-           Authorization: `Bearer ${token}`,
-           'Idempotency-Key': clientMsgId
-         },
-         body: JSON.stringify({
-           conversation_id: String(convId),
-           client_msg_id: clientMsgId,
-           content
-         })
+         headers,
+         body: bodyText
        });
- 
+
        if (res.ok) {
          const result = await res.json();
          const seq = Number(result?.data?.seq || 0);
          this.ackListeners.forEach((l) => l({ t: 'ack_ok', clientMsgId, seq }));
+       } else {
+         console.error('[ImWsClient] 降级发送被拒绝:', res.status);
        }
      } catch (err) {
        console.error('[ImWsClient] 降级发送异常:', err);

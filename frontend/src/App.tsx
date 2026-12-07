@@ -382,7 +382,10 @@ export default function App() {
             onResetChat={() => setMessages(defaultChatMessages)}
             isLoading={isGenerating}
             user={user}
-            onOpenLogin={() => setShowLoginModal(true)}
+            onOpenLogin={() => {
+              setAgentInitialMode('consult');
+              setShowLoginModal(true);
+            }}
             planSummary={buildPlanSummary()}
             initialMode={agentInitialMode}
           />
@@ -429,17 +432,6 @@ export default function App() {
           />
         );
       case 'profile':
-        if (showLoginModal) {
-          return (
-            <LoginScreen
-              onLogin={(loggedInUser) => {
-                setUser(loggedInUser);
-                setShowLoginModal(false);
-              }}
-              onBack={() => setShowLoginModal(false)}
-            />
-          );
-        }
         const rawPhone = String(user?.phone || user?.mobile || '');
         const validPhone = /^1[3-9]\d{9}$/.test(rawPhone) ? rawPhone : '';
         const isUserLoggedIn = Boolean(user && isLoggedIn());
@@ -505,6 +497,7 @@ export default function App() {
             <TabBar
               currentTab={currentTab}
               onTabChange={(tab) => {
+                setShowLoginModal(false);
                 // 手动点底部「智能体」时回到 AI 模式；「咨询此行程」的入口才带 consult
                 if (tab === 'agent') setAgentInitialMode('ai');
                 setCurrentTab(tab);
@@ -515,7 +508,15 @@ export default function App() {
         }
       >
         <Suspense fallback={<div role="status" aria-live="polite">页面加载中…</div>}>
-          {renderScreenContent(currentTab)}
+          {showLoginModal ? (
+            <LoginScreen
+              onLogin={(loggedInUser) => {
+                setUser(loggedInUser);
+                setShowLoginModal(false);
+              }}
+              onBack={() => setShowLoginModal(false)}
+            />
+          ) : renderScreenContent(currentTab)}
         </Suspense>
       </MobileShell>
 

@@ -3,6 +3,16 @@ import { pool } from '../db/connection.js';
 import { ApiError } from '../api/core.js';
 
 export async function listSince(conversationId: number, userId: number, sinceId: number) {
+  return listAfter(conversationId, userId, 'id', sinceId);
+}
+
+export const IM_SYNC_BATCH_SIZE = 200;
+
+export async function listSinceSeq(conversationId: number, userId: number, lastSeq: number) {
+  return listAfter(conversationId, userId, 'seq', lastSeq);
+}
+
+async function listAfter(conversationId: number, userId: number, column: 'id' | 'seq', cursor: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT CAST(m.id AS CHAR) AS message_id,
             CAST(m.conversation_id AS CHAR) AS conversation_id,
@@ -11,9 +21,9 @@ export async function listSince(conversationId: number, userId: number, sinceId:
             m.client_msg_id, m.content_type, m.content, m.status, m.created_at
        FROM im_message m
        JOIN im_participant p ON p.conversation_id=m.conversation_id
-      WHERE m.conversation_id=? AND p.user_id=? AND m.id>?
-      ORDER BY m.id ASC LIMIT 200`,
-    [conversationId, userId, sinceId]
+      WHERE m.conversation_id=? AND p.user_id=? AND m.${column}>?
+      ORDER BY m.${column} ASC LIMIT ${IM_SYNC_BATCH_SIZE}`,
+    [conversationId, userId, cursor]
   );
   return rows;
 }
