@@ -3,7 +3,29 @@ import { ImWsClient, WsConnectionStatus } from '../../shared/ws';
 import { imStore, ImStoreMessage } from '../lib/imStore';
 import { getAccessToken } from '../lib/session';
 import { request } from '../api';
+import { API_BASE_URL } from '../lib/config';
 import { Icon } from './Icon';
+
+/**
+ * 推导 WebSocket 的绝对地址与 HTTP 兜底地址。
+ *
+ * 浏览器里 API_BASE_URL 是 '/v1'（同源，交给 Vite/Nginx 代理），
+ * 此时两个值都返回 undefined，让 ImWsClient 自己用 window.location 推导即可。
+ *
+ * 但在 Capacitor/Android 壳里 API_BASE_URL 是 'http://10.0.2.2:3001/v1' 这样的绝对地址，
+ * 而 window.location 是 https://localhost —— 若仍走自动推导，
+ * WS 会去连 wss://localhost/v1/im/ws，长轮询会去打 localhost 的 /v1/im/poll，
+ * 两路全废，App 里表现为"永远连不上、消息全部发送失败"。
+ * 所以只要有绝对 origin，就必须显式把地址传下去。
+ */
+const imEndpoints = (() => {
+  const isAbsolute = /^https?:\/\//i.test(API_BASE_URL);
+  if (!isAbsolute) return {} as { url?: string; apiBaseUrl?: string };
+  return {
+    url: `${API_BASE_URL.replace(/^http/i, 'ws')}/im/ws`,
+    apiBaseUrl: API_BASE_URL
+  };
+})();
 
 interface ConsultChatScreenProps {
   user?: any;
@@ -35,7 +57,15 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
   const timerMapRef = useRef<Map<string, any>>(new Map());
   const wsClientRef = useRef<ImWsClient | null>(null);
 
-  const currentUserId = user?.id || user?.userId || 'guest';
+  /**
+   * 用户 ID 用于「这条消息是不是我发的」判定。
+   *
+   * shared-auth 的 loadProfile() 归一化后字段是 `user_id`（snake_case），
+   * 而这里原先读的是 `user.id` / `user.userId` —— 两个都不存在，
+   * 于是 currentUserId 恒为 'guest'，自己发的每条消息都被渲染成"顾问发的"（靠左、无状态标签）。
+   * 必须把 user_id 放进候选，否则气泡方向永远是错的。
+   */
+  const currentUserId = user?.user_id || user?.id || user?.userId || 'guest';
   const isLoggedIn = Boolean(user && getAccessToken());
 
   // 1. 初始化并连接 WebSocket 通道
@@ -46,6 +76,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
     }
 
     const client = new ImWsClient({
+      ...imEndpoints,
       getToken: () => getAccessToken(),
       defaultConvId: convId,
       getLastSeq: (cId) => imStore.getLastSeq(cId),

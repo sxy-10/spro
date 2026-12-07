@@ -11,7 +11,7 @@ import { readCachedUser } from '../auth/sessionCache.js';
 import type { AuthenticatedUserPayload } from '../auth/passport.js';
 import { hub, type WsConnection } from './hub.js';
 import { markOffline, markOnline, touch } from './presence.js';
-import { send as sendMessage, listSince } from './messageService.js';
+import { send as sendMessage, listSinceSeq, IM_SYNC_BATCH_SIZE } from './messageService.js';
 import { publishImNotify } from '../mq/producer.js';
 import { incrBy } from '../db/redis.js';
 import { sendToConv } from './hub.js';
@@ -453,30 +453,34 @@ export function attachWs(server: HttpServer): WsServerHandle {
         }
 
         case 'sync': {
-          // 离线同步：重放 lastSeq 之后的消息（≤200 条内存过滤，量大再改 SQL 按 seq 过滤）
           void (async () => {
-            const lastSeq = Number(frame.lastSeq ?? 0);
-            const rows = await listSince(
-              Number(frame.convId),
-              Number(connection.state.userId),
-              0
-            );
-            const replay = rows.filter((r) => Number(r.seq) > lastSeq);
-            for (const r of replay) {
-              send({
-                v: PROTOCOL_VERSION,
-                t: 'msg',
-                convId: String(r.conversation_id),
-                seq: Number(r.seq),
-                clientMsgId: String(r.client_msg_id),
-                senderId: String(r.sender_id),
-                type: r.content_type,
-                content: r.content,
-                ts: new Date(r.created_at as string).getTime()
-              });
+            let cursor = frame.lastSeq;
+            let replayed = 0;
+            while (ws.readyState === WebSocket.OPEN) {
+              const rows = await listSinceSeq(Number(frame.convId), Number(connection.state.userId), cursor);
+              if (ws.readyState !== WebSocket.OPEN) return;
+              for (const row of rows) {
+                cursor = Number(row.seq);
+                send({
+                  v: PROTOCOL_VERSION,
+                  t: 'msg',
+                  convId: String(row.conversation_id),
+                  seq: cursor,
+                  clientMsgId: String(row.client_msg_id ?? ''),
+                  senderId: String(row.sender_id),
+                  type: row.content_type,
+                  content: row.content,
+                  ts: new Date(row.created_at as string).getTime()
+                });
+              }
+              replayed += rows.length;
+              if (rows.length < IM_SYNC_BATCH_SIZE) break;
             }
-            logEvent('im.ws.sync_done', { convId: frame.convId, lastSeq, replayed: replay.length });
-          })();
+            logEvent('im.ws.sync_done', { convId: frame.convId, lastSeq: frame.lastSeq, replayed });
+          })().catch((err) => {
+            logEvent('im.ws.sync_failed', { convId: frame.convId, err: String(err) });
+            send(errorFrame('sync_failed', '消息同步失败'));
+          });
           return;
         }
 

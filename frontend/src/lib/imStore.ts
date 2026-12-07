@@ -39,16 +39,15 @@
      return [...(this.messagesByConv.get(key) || [])];
    }
  
-   /** 获取指定会话当前最大的 seq 序号（断线 sync / 轮询 since 用） */
+   /** 获取连续收到的最后一个 seq，避免实时推送先到时跳过中间的消息。 */
    public getLastSeq(convId: string | number): number {
      const msgs = this.getMessages(convId);
-     let maxSeq = 0;
+     let lastSeq = 0;
      for (const m of msgs) {
-       if (m.seq > maxSeq) {
-         maxSeq = m.seq;
-       }
+       if (m.seq > lastSeq + 1) break;
+       if (m.seq === lastSeq + 1) lastSeq = m.seq;
      }
-     return maxSeq;
+     return lastSeq;
    }
  
    /** 订阅指定会话的消息变更 */
@@ -144,16 +143,21 @@
     * 收到服务端确认回执，根据 clientMsgId 将消息标记为 sent 并回填分配的 seq
     */
    public markMessageSent(clientMsgId: string, seq: number): boolean {
+     if (!Number.isSafeInteger(seq) || seq <= 0) return false;
      let updated = false;
      for (const [key, list] of this.messagesByConv.entries()) {
        const targetIndex = list.findIndex((m) => m.clientMsgId === clientMsgId);
        if (targetIndex >= 0) {
+         const target = list[targetIndex];
+         const confirmed = list.find((m) => m !== target && m.seq === seq);
          list[targetIndex] = {
-           ...list[targetIndex],
+           ...target,
+           ...confirmed,
+           clientMsgId,
            seq,
            status: 'sent'
          };
-         this.messagesByConv.set(key, this.sortMessages(list));
+         this.messagesByConv.set(key, this.sortMessages(list.filter((m) => m !== confirmed)));
          this.notify(key);
          updated = true;
          break;
@@ -201,18 +205,21 @@
      const currentList = this.messagesByConv.get(key) || [];
  
      // 1) 优先按 clientMsgId 去重（本地自己发出的消息回执上屏）
+     const sameSeq = raw.seq > 0 ? currentList.find((m) => m.seq === raw.seq) : undefined;
      if (raw.clientMsgId) {
-       const matchByClientId = currentList.findIndex((m) => m.clientMsgId === raw.clientMsgId);
+       const matchByClientId = currentList.findIndex((m) =>
+         m.clientMsgId === raw.clientMsgId && String(m.senderId) === String(raw.senderId)
+       );
        if (matchByClientId >= 0) {
          currentList[matchByClientId] = {
            ...currentList[matchByClientId],
-           id: raw.id || currentList[matchByClientId].id,
+           id: raw.id || sameSeq?.id || currentList[matchByClientId].id,
            seq: raw.seq || currentList[matchByClientId].seq,
            content: raw.content || currentList[matchByClientId].content,
            status: 'sent',
            createdAt: raw.ts || currentList[matchByClientId].createdAt
          };
-         this.messagesByConv.set(key, this.sortMessages(currentList));
+         this.messagesByConv.set(key, this.sortMessages(currentList.filter((m) => m !== sameSeq)));
          this.notify(key);
          return;
        }
@@ -226,6 +233,7 @@
          currentList[matchBySeq] = {
            ...currentList[matchBySeq],
            id: raw.id || currentList[matchBySeq].id,
+           clientMsgId: raw.clientMsgId || currentList[matchBySeq].clientMsgId,
            content: raw.content,
            status: 'sent'
          };
