@@ -31,6 +31,11 @@ export interface LiveSnapshot {
     rating_count: number
   }
   order_status?: Record<string, number>
+  /**
+   * 近 24 小时逐小时消息量：定长 24，索引 0 = 24 小时前，索引 23 = 本小时（旧→新）。
+   * Node 侧 `/v1/stats/live` 一直在算这个字段，之前这里没声明 → 页面拿不到也就画不出来。
+   */
+  hourly_messages?: number[]
 }
 
 export interface LiveStatsHandlers {

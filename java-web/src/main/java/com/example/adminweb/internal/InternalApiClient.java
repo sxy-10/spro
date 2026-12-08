@@ -65,6 +65,21 @@ public class InternalApiClient {
         return call(HttpMethod.POST, "/internal/timers/" + task, EMPTY_BODY);
     }
 
+    /**
+     * 强制真正执行一次，跳过 Node 的"同一分钟复用结果"缓存。
+     *
+     * <p>为什么需要：大屏走势图要求"每轮预聚合都留一个快照点"，而分钟级缓存会让同一分钟内的
+     * 第二次点击直接返回上一份结果、不产生新点。只跳过结果复用，Node 侧的并发锁照旧生效。
+     *
+     * <p>签名不受影响：验签只覆盖 path，Node 侧取的是 {@code req.originalUrl.split('?')[0]}。
+     */
+    public JsonNode runTimer(String task, boolean force) {
+        if (!force) {
+            return runTimer(task);
+        }
+        return call(HttpMethod.POST, "/internal/timers/" + task + "?force=1", EMPTY_BODY);
+    }
+
     /** 读大屏预聚合快照（由 dashboard-preagg 任务覆盖写入 Redis）。 */
     public JsonNode dashboardPreagg() {
         return call(HttpMethod.GET, "/internal/dashboard/preagg", null);

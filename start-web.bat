@@ -1,54 +1,121 @@
 @echo off
 setlocal
-chcp 65001 >nul
-title Travel Agent Web Server (port 8080)
+title Travel Agent Launcher
 cd /d %~dp0
 
+REM ============================================================
+REM  IMPORTANT: keep this file ASCII-only (English messages).
+REM  A UTF-8 .bat with Chinese text gets mis-parsed by cmd (it seeks by
+REM  byte offset and splits lines mid-character), which silently breaks
+REM  lines like the JAR lookup below. Do NOT add chcp 65001 either.
+REM ============================================================
+
+REM Java BFF calls Node internal APIs (dashboard pre-agg / timers) with an
+REM HMAC key. It MUST equal backend\.env INTERNAL_API_SECRET, otherwise the
+REM big screen reports "backend unavailable" (HTTP 503).
+set "INTERNAL_API_SECRET=285bdc01a3099525e1526205c06e142161c02ad5a6a4db18a98480de4524d696"
+
 echo ============================================================
-echo  旅游规划智能体 · 演示环境启动器
-echo    后端 API   : http://127.0.0.1:3001/v1
-echo    管理端页面 : http://127.0.0.1:8080/login.html
+echo  Travel Agent - demo launcher
+echo    Node API     : http://127.0.0.1:3001/v1
+echo    Web (Vite)   : http://localhost:5174/login  (proxies /api to 8080)
+echo    Java BFF     : http://127.0.0.1:8080        (Spring Boot)
 echo ============================================================
 echo.
 
-echo [1/4] 检查 Node 环境...
+echo [1/4] checking Node...
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [ERROR] 未找到 node，请先安装 Node.js 并加入 PATH。
+  echo [ERROR] node not found in PATH. Install Node.js first.
   pause
   exit /b 1
 )
 node -v
+REM readiness probe needs curl (built into Win10 1803+). Without it we skip
+REM probing and rely on the login page auto-retry as a fallback.
+where curl >nul 2>nul
+if errorlevel 1 (
+  echo     [WARN] curl not found, skipping readiness probe.
+  set "NO_PROBE=1"
+)
 echo.
 
-echo [2/4] 检查后端 (3001)...
+echo [2/4] checking backend (3001)...
 netstat -ano | findstr ":3001" | findstr "LISTENING" >nul
 if errorlevel 1 (
-  if not exist "backend\dist\server.js" (
-    echo [ERROR] 缺少 backend\dist\server.js，请先执行: cd backend ^&^& npx tsc
-    pause
-    exit /b 1
-  )
-  echo     未运行，正在新窗口启动后端...
-  start "backend :3001" cmd /k "cd /d %~dp0backend && node dist\server.js"
-  timeout /t 4 /nobreak >nul
+  echo     not running, starting...
+  start "backend :3001" cmd /k "cd /d %~dp0backend && npx tsx src/server.ts"
 ) else (
-  echo     已在运行，跳过。
+  echo     already running, skip.
 )
+REM Wait until it really answers. A fixed delay races: the page fires requests
+REM before the server is up, Vite proxy gets ECONNREFUSED and returns HTTP 500.
+call :wait_http http://127.0.0.1:3001/v1/health 60 "Node :3001"
 echo.
 
-echo [3/4] 检查前端原型服务器 (8080)...
-netstat -ano | findstr ":8080" | findstr "LISTENING" >nul
-if errorlevel 1 (
-  echo     未运行，启动中（本窗口保持打开，Ctrl+C 停止）...
-  start "" http://127.0.0.1:8080/login.html
-  cd /d %~dp0prototype
-  node server.cjs
-) else (
-  echo     已在运行，跳过。
-  echo [4/4] 打开浏览器...
-  start "" http://127.0.0.1:8080/login.html
-  echo.
-  echo 前端已在独立进程中运行，本窗口可直接关闭。
+echo [3/4] checking Java BFF (8080)...
+REM cmd's "if exist" does NOT expand wildcards, so resolve the real jar name first.
+REM CRITICAL: this must stay OUTSIDE any if(...) block. %VAR% is substituted when
+REM the whole block is parsed, so a value set inside the same block reads as empty
+REM (or the pre-block value). That bug silently produced "java -jar target\" and
+REM the BFF never started.
+set "JAR="
+for %%f in ("java-web\target\admin-web-*.jar") do if exist "%%~ff" set "JAR=%%~nxf"
+if not defined JAR (
+  echo [ERROR] java-web\target\admin-web-*.jar not found.
+  echo         Build it first: cd java-web ^&^& mvnw.cmd clean package
   pause
+  exit /b 1
 )
+netstat -ano | findstr ":8080" | findstr "LISTENING" >nul
+if not errorlevel 1 goto bff_already_running
+echo     not running, starting target\%JAR% ...
+start "java-bff :8080" cmd /k "cd /d %~dp0java-web && java -jar target\%JAR%"
+goto bff_ready
+:bff_already_running
+echo     already running, skip.
+:bff_ready
+REM Spring Boot cold start takes ~12s; the old fixed 8s wait always raced.
+call :wait_http http://127.0.0.1:8080/ 90 "Java BFF :8080"
+echo.
+
+echo [4/4] checking Vite (5174)...
+netstat -ano | findstr ":5174" | findstr "LISTENING" >nul
+if errorlevel 1 (
+  echo     not running, starting...
+  start "agency-web :5174" cmd /k "cd /d %~dp0java-web\agency-web && npm run dev"
+) else (
+  echo     already running, skip.
+)
+call :wait_http http://localhost:5174/login 60 "Vite :5174"
+
+start "" http://localhost:5174/login
+echo.
+echo Tip: B-side / platform source lives in java-web\agency-web (hot reload).
+pause
+exit /b 0
+
+REM ============================================================
+REM :wait_http <url> <timeoutSeconds> <label>
+REM Polls until the target returns ANY HTTP response (401/500 count as ready:
+REM the port is serving). curl exit code: 7 = cannot connect, 0 = got response.
+REM Timeout only warns, never blocks, so a broken probe cannot hang the launcher.
+REM ============================================================
+:wait_http
+if defined NO_PROBE exit /b 0
+set /a _waited=0
+:wait_http_loop
+curl -s -o NUL --max-time 2 "%~1" >NUL 2>&1
+if not errorlevel 1 goto wait_http_ok
+set /a _waited+=1
+if %_waited% GEQ %~2 goto wait_http_slow
+REM Delay via ping, not timeout: if Git/MSYS timeout.exe is in PATH (GNU build,
+REM no /t support) the loop spins forever. Absolute path avoids PATH entirely.
+"%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >NUL
+goto wait_http_loop
+:wait_http_ok
+echo     %~3 ready (waited %_waited%s)
+exit /b 0
+:wait_http_slow
+echo     [WARN] %~3 not responding within %~2s; the page will auto-retry.
+exit /b 1

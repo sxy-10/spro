@@ -7,20 +7,42 @@
 
 ---
 
-## 0. 启动（两条终端）
+## 0. 启动
+
+**推荐：仓库根目录双击 `start-web.bat`**
+
+一次起齐 Node(3001) + Java BFF(8080) + Vite 管理端(5174)，三者都真正可响应后才打开浏览器。
+冷启动约 15 秒，等窗口里打印 `Java BFF :8080 ready` 再操作。
+
+C 端游客窗口（发消息用）不在这个脚本里，需要另开一个终端：
 
 ```bash
-# 终端 1：后端（会打印 im.ws.listening）
-cd backend && npm run dev
+cd frontend && npm run dev        # 默认 5173，vite --host
+```
 
-# 终端 2：B 端工作台（大屏 + 客服台都在这里，端口 5174）
-cd java-web/agency-web && npm run dev
+**手动分进程（调试用，等价）**
+
+```bash
+cd backend && npm run dev                    # 3001，会打印 im.ws.listening
+cd java-web/agency-web && npm run dev        # 5174，大屏 + 客服台
 ```
 
 浏览器打开 `http://127.0.0.1:5174`。
-演示账号：**顾问/管理角色**用户（AGENCY_ADMIN / AGENT，密码见
-`backend/scripts/seedDemo.ts` 的 `PASSWORD` 常量）；用游客登录会看到「无权访问」——
+演示账号：**顾问/管理角色**用户（AGENCY_ADMIN / AGENT），密码统一 **`Admin@2026`**
+（与 `backend/scripts/seedDemo.ts` 的 `PASSWORD` 常量一致）；用游客登录会看到「无权访问」——
 这是 RBAC 的正确表现，不是 bug。
+
+**演示前必须确认大屏四个数字都非 0**
+
+`seedDemo.ts` 的订单日期固定在 2026-12-03，「今日订单」「今日成交额」按 UTC 日界统计，
+跑完当天恒为 0。演示前补一次当日订单（幂等，可重复跑）：
+
+```bash
+cd backend && npx tsx scripts/seedTodayOrders.ts
+```
+
+跑完到页面上点「立即预聚合」，四个数字才会立刻更新（否则要等 5 分钟周期）。
+
 
 ---
 
@@ -85,3 +107,4 @@ curl -N -H "Authorization: Bearer <token>" http://127.0.0.1:3001/v1/stats/live
 | 客服台收不到消息、浏览器报 WS 失败 | vite 代理少了 `ws:true` | agency-web/vite.config.ts 已配，确认没被改动 |
 | 游客连 WS 报 `close(4004)` | `12_im_perm.sql` 没执行 | 同上跑 migrate（坑 10） |
 | 大屏数字「半天不动然后猛跳」 | Nginx 反代没关缓冲 | 确认 `X-Accel-Buffering: no`（第 2 棒坑 6） |
+| 「今日订单」「今日成交额」是 0 | `seedDemo.ts` 订单日期不在当天 | `cd backend && npx tsx scripts/seedTodayOrders.ts`，再点「立即预聚合」 |
