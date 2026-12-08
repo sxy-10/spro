@@ -894,6 +894,81 @@
   color: var(--ops-bs-text-secondary);
 }
 
+/* ---------- 近 24 小时消息分布：24 个小时桶（纯块高映射，不引图表库） ---------- */
+
+.bs-bars-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bs-bars-head .bs-degraded-tag {
+  margin-left: 8px;
+  font-size: 11px;
+}
+
+.bs-bars-summary {
+  font-size: 11px;
+  color: var(--ops-bs-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-bars {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 132px;
+  margin-top: 8px;
+}
+
+.bs-bar-col {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+
+/* 轨道只画一条底边当横轴，柱子从底部长上来（绝对定位，百分比高度不依赖 flex 的隐式约束） */
+.bs-bar-track {
+  position: relative;
+  flex: 1 1 auto;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.bs-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, var(--ops-bs-accent), rgba(56, 189, 248, 0.3));
+  transition: height 0.35s ease;
+}
+
+/* 本小时（最后一桶）用暖色，和大屏其它实时指标的红黄系对齐 */
+.bs-bar.now {
+  background: linear-gradient(180deg, #fbbf24, rgba(251, 191, 36, 0.32));
+}
+
+.bs-bar-label {
+  height: 16px;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--ops-bs-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-bars-empty {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ops-bs-text-secondary);
+}
+
 .bs-foot {
   font-size: 11px;
   color: var(--ops-bs-text-tertiary);

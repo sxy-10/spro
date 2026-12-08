@@ -6,12 +6,13 @@
  *      Redis `dashboard:preagg`，由 `dashboard-preagg` 定时任务覆盖写）。
  *      停掉那个任务后 `generated_at` 不再前进、数字原地停住 —— 验收判据 11；
  *   2. **图表用 ECharts**（按需注册 line/grid/legend/tooltip，不引全量包），
- *      画的是最近 24 次快照变化，而不是前端自己算的实时值；
+ *      画的是后端保存的每轮预聚合快照（Redis `dashboard:preagg:history`），
+ *      而不是前端自己攒的点 —— 刷新页面不丢，数字没变也照记；
  *   3. **实时域仍然走长连接**：`/api/stats/live` 是 SSE，连接前先换一次性 ticket，
  *      URL 里只有票根、没有 token。
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -23,10 +24,16 @@ echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, Canvas
 
 /** 轮询周期：与预聚合任务的 5 分钟周期解耦，页面 5 秒看一次"快照更新时间"。 */
 const POLL_MS = 5000
-/** 曲线保留 24 拍 ≈ 2 分钟。 */
-const HISTORY_LIMIT = 24
 /** 超过这个时间没更新就判"停更"：预聚合周期 5 分钟 + 1 分钟宽限。 */
 const STALE_AFTER_MS = 6 * 60 * 1000
+
+/** 走势图上的一个快照点，字段与 Node 侧 dashboard:preagg:history 一一对应。 */
+interface PreaggPoint {
+  t: string
+  orders: number
+  pending: number
+  onsale: number
+}
 
 interface DashboardMetrics {
   onsale_count: number
@@ -34,14 +41,16 @@ interface DashboardMetrics {
   pending_confirms: number
   today_amount: string
   generated_at: string | null
+  /** 每轮预聚合追加一个点，由后端保存：刷新页面不丢，与其它端看到的一致。 */
+  history: PreaggPoint[]
   source: 'preagg' | 'preagg_pending'
 }
 
-interface TrendPoint {
-  label: string
-  orders: number
-  pending: number
-  onsale: number
+/** 快照时间 → 图上 x 轴刻度（本地时分秒，和页面上「生成时间」同一口径）。 */
+const timeLabel = (iso: string): string => {
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return iso
+  return parsed.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
 const amountText = (value: string): string => {
@@ -60,7 +69,8 @@ export default function BigScreenPage() {
   /* ---------------- 预聚合（四个数字 + 曲线） ---------------- */
 
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
-  const [trend, setTrend] = useState<TrendPoint[]>([])
+  /** 走势点直接来自后端历史，前端不再自己攒：刷新页面不会退回单点。 */
+  const trend = useMemo<PreaggPoint[]>(() => metrics?.history ?? [], [metrics?.history])
   const [pollError, setPollError] = useState('')
   const [lastPollAt, setLastPollAt] = useState<number>(0)
   const [agesMillis, setAgesMillis] = useState<number>(0)
@@ -81,22 +91,6 @@ export default function BigScreenPage() {
       setMetrics(data)
       setPollError('')
       setLastPollAt(Date.now())
-      const label = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      setTrend((prev) => {
-        const point: TrendPoint = {
-          label,
-          orders: Number(data.today_orders ?? 0),
-          pending: Number(data.pending_confirms ?? 0),
-          onsale: Number(data.onsale_count ?? 0),
-        }
-        const last = prev[prev.length - 1]
-        // 快照没变时不重复记点：曲线变平正是"停更"的直观证据
-        if (last && last.orders === point.orders && last.pending === point.pending && last.onsale === point.onsale) {
-          return prev
-        }
-        const next = [...prev, point]
-        return next.length > HISTORY_LIMIT ? next.slice(next.length - HISTORY_LIMIT) : next
-      })
     } catch (error) {
       setPollError(error instanceof Error ? error.message : '预聚合读取失败')
     }
@@ -144,7 +138,7 @@ export default function BigScreenPage() {
         legend: { data: ['今日订单', '待确认', '在售线路'], textStyle: { color: '#cbd5e1' }, top: 6 },
         xAxis: {
           type: 'category',
-          data: trend.map((point) => point.label),
+          data: trend.map((point) => timeLabel(point.t)),
           axisLabel: { color: '#94a3b8' },
           axisLine: { lineStyle: { color: 'rgba(148,163,184,0.4)' } },
         },
@@ -182,13 +176,33 @@ export default function BigScreenPage() {
 
   /* ---------------- 派生状态 ---------------- */
 
+  /**
+   * 近 24 小时消息分布：Node 每拍都推 hourly_messages（旧→新、最后一桶是本小时），
+   * 这里补齐成固定 24 格并换算出钟点刻度。缺字段 / 长度不足时补 0，不抛错。
+   */
+  const hourlyBuckets = useMemo(() => {
+    const source = Array.isArray(live?.hourly_messages) ? live.hourly_messages : []
+    const nowHour = new Date().getHours()
+    return Array.from({ length: 24 }, (_, index) => {
+      const count = Number(source[index] ?? 0)
+      // index 23 是本小时，往回每格退一小时（跨 0 点用 +24 取模）
+      const hour = (nowHour - (23 - index) + 24) % 24
+      return { hour, count: Number.isFinite(count) ? count : 0 }
+    })
+  }, [live?.hourly_messages])
+  const hourlyTotal = hourlyBuckets.reduce((sum, item) => sum + item.count, 0)
+  /** 分母兜底 1：全 0 时不能除出 NaN */
+  const hourlyMax = Math.max(1, ...hourlyBuckets.map((item) => item.count))
+  const hourlyDegraded = Boolean(live?.degraded?.includes('hourly_messages'))
+
   const stale = Boolean(metrics?.generated_at) && agesMillis > STALE_AFTER_MS
   const pendingPreagg = metrics?.source === 'preagg_pending' || !metrics?.generated_at
   const connText = pollError ? `轮询失败（${pollError}）` : stale ? '预聚合停更' : '预聚合正常'
 
   const refreshNow = async () => {
     try {
-      await api.post('/api/internal/timers/dashboard-preagg', {})
+      // force=1：跳过 Node 的"同一分钟内复用结果"，保证每次点击都真跑一轮、多一个快照点
+      await api.post('/api/internal/timers/dashboard-preagg?force=1', {})
       await pollMetrics()
     } catch (error) {
       setPollError(error instanceof Error ? error.message : '预聚合任务触发失败')
@@ -296,7 +310,7 @@ export default function BigScreenPage() {
 
         <div className="bs-card" style={{ marginTop: 18 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div className="bs-label">预聚合走势（{trend.length} 个快照变化点）</div>
+            <div className="bs-label">预聚合走势（{trend.length} 个快照）</div>
             <button
               type="button"
               onClick={() => void refreshNow()}
@@ -313,6 +327,45 @@ export default function BigScreenPage() {
             </button>
           </div>
           <div ref={chartHost} style={{ height: 240, width: '100%' }} />
+        </div>
+
+        <div className="bs-card" style={{ marginTop: 18 }}>
+          <div className="bs-bars-head">
+            <div className="bs-label">
+              消息分布（近 24 小时 · 每小时一桶）
+              {hourlyDegraded && <span className="bs-degraded-tag">降级</span>}
+            </div>
+            <div className="bs-bars-summary">
+              共 {hourlyTotal} 条 · 峰值 {hourlyTotal === 0 ? 0 : hourlyMax} 条/小时 · 高亮柱为本小时
+            </div>
+          </div>
+          <div className="bs-bars">
+            {hourlyBuckets.map((bucket, index) => (
+              <div
+                key={index}
+                className="bs-bar-col"
+                title={`${String(bucket.hour).padStart(2, '0')}:00 – ${String(bucket.hour).padStart(2, '0')}:59　${bucket.count} 条`}
+              >
+                <div className="bs-bar-track">
+                  <div
+                    className={`bs-bar${index === 23 ? ' now' : ''}`}
+                    // 有数据时按峰值等比映射（最低 8% 保证小值可见）；为 0 时留 2px 基线，别让整块看起来是空的
+                    style={{ height: bucket.count > 0 ? `${Math.max((bucket.count / hourlyMax) * 100, 8)}%` : 2 }}
+                  />
+                </div>
+                <span className="bs-bar-label">
+                  {index % 6 === 0 || index === 23 ? String(bucket.hour).padStart(2, '0') : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+          {hourlyTotal === 0 && (
+            <div className="bs-bars-empty">
+              {hourlyDegraded
+                ? '该指标本次采集失败（degraded: hourly_messages），下一拍会自动重试。'
+                : '近 24 小时 im_message 无新增，24 个桶全为 0 —— 在客服台或游客端发一条消息，下一拍（≤5s）即出柱。'}
+            </div>
+          )}
         </div>
 
         <footer className="bs-footer">

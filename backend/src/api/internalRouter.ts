@@ -15,6 +15,26 @@ type TimerName = (typeof TIMER_NAMES)[number];
 const INTERNAL_WINDOW_MS = 5 * 60 * 1000;
 const NONCE_TTL_SECONDS = 5 * 60;
 
+/**
+ * 预聚合快照历史（大屏走势图的数据源）。
+ *
+ * 为什么由后端存而不是前端自己攒：前端攒的点刷新页面就没了，页面没开期间 Quartz 跑的
+ * 那几轮也会丢。存 Redis 列表后，任何一端打开大屏看到的都是同一份完整历史。
+ *
+ * 保留 48 条 ≈ 4 小时（Quartz 周期 5 分钟）；键 24 小时过期，避免长期堆积。
+ */
+const PREAGG_HISTORY_KEY = 'dashboard:preagg:history';
+const PREAGG_HISTORY_LIMIT = 48;
+const PREAGG_HISTORY_TTL_SECONDS = 24 * 60 * 60;
+
+/** 走势图上的一个快照点：只留画图需要的四个字段，不复制整份快照。 */
+interface PreaggHistoryPoint {
+  t: string;
+  orders: number;
+  pending: number;
+  onsale: number;
+}
+
 const isPrivateAddress = (address: string): boolean => {
   const ip = address.startsWith('::ffff:') ? address.slice(7) : address;
   const version = isIP(ip);
@@ -159,6 +179,31 @@ async function runTimer(task: TimerName): Promise<Record<string, unknown>> {
   const redis = getRedis();
   if (!redis || !isRedisReady()) throw new ApiError(503, 50001, '预聚合结果暂不可用');
   await redis.set(redisKey('dashboard:preagg'), JSON.stringify(snapshot), 'EX', 7200);
+
+  // 历史点：每轮预聚合（Quartz 自动 / 前端「立即预聚合」手动）都追加一个，
+  // 不按"数字是否变化"去重——大屏要证明的是"任务在按时跑"，不是"数字在变"。
+  // 写失败只记日志，不影响快照本身：走势图缺一个点 < 整轮预聚合失败。
+  const historyKey = redisKey(PREAGG_HISTORY_KEY);
+  const point: PreaggHistoryPoint = {
+    t: snapshot.generated_at,
+    orders: snapshot.today_orders,
+    pending: snapshot.pending_confirms,
+    onsale: snapshot.active_routes
+  };
+  try {
+    await redis
+      .multi()
+      .lpush(historyKey, JSON.stringify(point))
+      .ltrim(historyKey, 0, PREAGG_HISTORY_LIMIT - 1)
+      .expire(historyKey, PREAGG_HISTORY_TTL_SECONDS)
+      .exec();
+  } catch (error) {
+    logger.warn({
+      event: 'dashboard.preagg.history_failed',
+      message: error instanceof Error ? error.message : String(error)
+    });
+  }
+
   return { task, ...snapshot };
 }
 
@@ -176,7 +221,31 @@ internalRouter.get('/dashboard/preagg', run(async (_req, res) => {
   if (!redis || !isRedisReady()) throw new ApiError(503, 50001, '预聚合结果暂不可用');
   const cached = await redis.get(redisKey('dashboard:preagg'));
   if (!cached) throw new ApiError(404, 20016, '预聚合结果尚未生成，等待 dashboard-preagg 任务');
-  reply(res, JSON.parse(cached));
+  const snapshot = JSON.parse(cached) as Record<string, unknown>;
+
+  // LPUSH 追加出来的是"新 → 旧"，反转成时间正序，图表 x 轴才是从左到右。
+  // 历史读失败不降级成 503：快照本身还有，只是少一条曲线，前端画单点即可。
+  let history: PreaggHistoryPoint[] = [];
+  try {
+    const raw = await redis.lrange(redisKey(PREAGG_HISTORY_KEY), 0, PREAGG_HISTORY_LIMIT - 1);
+    history = raw
+      .map((item) => {
+        try {
+          return JSON.parse(item) as PreaggHistoryPoint;
+        } catch {
+          return null;
+        }
+      })
+      .filter((item): item is PreaggHistoryPoint => item !== null && typeof item.t === 'string')
+      .reverse();
+  } catch (error) {
+    logger.warn({
+      event: 'dashboard.preagg.history_read_failed',
+      message: error instanceof Error ? error.message : String(error)
+    });
+  }
+
+  reply(res, { ...snapshot, history });
 }));
 
 internalRouter.post('/timers/:task', run(async (req, res) => {
@@ -188,7 +257,10 @@ internalRouter.post('/timers/:task', run(async (req, res) => {
   const bucket = Math.floor(Date.now() / 60_000);
   const resultKey = redisKey(`internal:timer:result:${task}:${bucket}`);
   const lockKey = redisKey(`internal:timer:lock:${task}:${bucket}`);
-  const cached = await redis.get(resultKey);
+  // force=1 只跳过"同一分钟复用首个结果"，锁照旧要抢：并发保护不能为了多记一个快照而放弃。
+  // 验签只覆盖 path（见本文件上方 req.originalUrl.split('?')[0]），URL 加 query 不影响签名。
+  const force = req.query.force === '1' || req.query.force === 'true';
+  const cached = force ? null : await redis.get(resultKey);
   if (cached) {
     reply(res, JSON.parse(cached));
     return;

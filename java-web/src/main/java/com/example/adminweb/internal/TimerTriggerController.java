@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -48,13 +49,19 @@ public class TimerTriggerController {
         this.properties = properties;
     }
 
-    /** 手动跑一次；返回 Node 的任务结果（同一分钟内重复调用会拿到同一份结果）。 */
+    /**
+     * 手动跑一次；默认同一分钟内重复调用会拿到同一份结果（幂等）。
+     *
+     * <p>{@code ?force=1} 跳过这层复用、真正再执行一次：大屏走势图要求"每次触发都留一个快照点"，
+     * 否则同一分钟内连点两次只有一个点。并发锁不受影响，仍由 Node 侧保证。
+     */
     @PostMapping("/{task}")
-    public ApiResult<JsonNode> run(@PathVariable String task) {
+    public ApiResult<JsonNode> run(@PathVariable String task,
+                                   @RequestParam(name = "force", defaultValue = "false") boolean force) {
         if (!TASKS.contains(task)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未定义的定时任务：" + task);
         }
-        return ApiResult.ok(internal.runTimer(task));
+        return ApiResult.ok(internal.runTimer(task, force));
     }
 
     /** 台账：每个任务最近一次的任务名 / 开始时间 / 耗时 / 是否成功 / 结果摘要。 */

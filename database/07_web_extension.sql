@@ -303,15 +303,22 @@ ON DUPLICATE KEY UPDATE name = VALUES(name), path = VALUES(path);
 DELETE FROM sys_role_permission WHERE permission_id BETWEEN 500 AND 599;
 
 -- 超级管理员：全部扩展权限
+-- 说明（2026-12-07）：补 ON DUPLICATE。此段前面有 DELETE 清空 500~599 区间，
+-- 重跑时若目标权限已被其它脚本授予，无 ON DUPLICATE 会报 1062 导致整条 INSERT 回滚，
+-- 角色会「先被删光、再没插回来」。加上后即可安全重复执行。
 INSERT INTO sys_role_permission (role_id, permission_id)
-SELECT 3, id FROM sys_permission WHERE id BETWEEN 500 AND 599;
+SELECT 3, id FROM sys_permission WHERE id BETWEEN 500 AND 599
+ON DUPLICATE KEY UPDATE role_id = role_id;
 
 -- 旅行社管理员：特产/客户/导游/团队/B端财务/设置 全量 + 行程规划树（AI 智能规划页）
+-- 说明（2026-12-07）：同上。末尾的 40/41/401~404 已由 05/08 授予，重跑必撞主键，
+-- 无 ON DUPLICATE 时整条 INSERT 回滚，这是 AGENCY_ADMIN 权限被削掉的直接原因。
 INSERT INTO sys_role_permission (role_id, permission_id)
 SELECT 2, id FROM sys_permission
 WHERE id IN (500,501,502,503,504, 510,511,512, 520,521,522,523,524,530,531,532,533,
              540,541,542, 550,551,552,553,554,
-             40,41,401,402,403,404);
+             40,41,401,402,403,404)
+ON DUPLICATE KEY UPDATE role_id = role_id;
 
 -- AI 生成行程：超级管理员同样需要显式授权（404 不在 500-599 区间内）
 INSERT IGNORE INTO sys_role_permission (role_id, permission_id) VALUES (3, 404);

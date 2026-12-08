@@ -21,6 +21,22 @@ spring:
     default-property-inclusion: non_null
     serialization:
       write-dates-as-timestamps: false
+  # 会话外置到 Redis：此前是 Tomcat 进程内存里的 HttpSession，BFF 一重启所有在线用户
+  # 全部掉登录（大屏立刻变「未登录或会话已过期」）。改用 Spring Session 后，
+  # 会话存在 Redis，重启进程不影响；多实例部署也能共享。
+  session:
+    store-type: redis
+    timeout: 30m
+    redis:
+      # key 前缀：spring:session:sessions:{id}
+      namespace: spring:session
+      flush-mode: on_save
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
 
 app:
   node:

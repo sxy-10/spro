@@ -150,6 +150,7 @@ async function collectSnapshot(): Promise<LiveSnapshot> {
          (SELECT COUNT(*) FROM tour_order o WHERE o.status = 'REFUNDED')  AS ord_refunded`,
       [QPS_WINDOW_SECONDS]
     );
+
     const row = rows[0] ?? {};
     onlineUsersFallback = Number(row.online_users ?? 0);
     todayOrders = Number(row.today_orders ?? 0);
@@ -252,7 +253,7 @@ async function collectSnapshot(): Promise<LiveSnapshot> {
     mq
   };
 }
-
+//SSE接口，前端鉴权
 statsRouter.get('/stats/live', requireAction('analytics:live', 'query'), run(async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');

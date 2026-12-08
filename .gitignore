@@ -39,6 +39,7 @@ Thumbs.db
 # WorkBuddy 工作区数据（非项目文件）
 .workbuddy/
 
+
 # Python 残留
 __pycache__/
 *.pyc
@@ -60,3 +61,6 @@ output/
 
 # Capacitor Android 平台（本地 npx cap add android 生成，含本机 SDK 路径与构建产物，团队用 cap sync 重建）
 frontend/android/
+
+# 本地数据库备份（含真实业务数据，绝不入库）
+backups/

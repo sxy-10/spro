@@ -58,6 +58,8 @@ const PLATFORM_MENU = [
   { key: '/platform/orders', icon: <ShoppingCartOutlined />, label: '订单监督', code: 'analytics:platform:query' },
   { key: '/platform/finance', icon: <MoneyCollectOutlined />, label: '财务结算', code: 'finance:platform:query' },
   { key: '/platform/analytics', icon: <BarChartOutlined />, label: '数据分析', code: 'analytics:platform:query' },
+  // 平台超管也能看实时大屏：复用 /agency/bigscreen 的页面与数据，权限码仍是 analytics:live:query
+  { key: '/platform/bigscreen', icon: <FundProjectionScreenOutlined />, label: '实时大屏', code: 'analytics:live:query' },
   { key: '/platform/agencies', icon: <BankOutlined />, label: '旅行社管理', code: 'system:agency:query' },
   { key: '/platform/users', icon: <UserOutlined />, label: '账号管理', code: 'system:user:query' },
   { key: '/platform/audits', icon: <FileDoneOutlined />, label: '内容审核', code: 'analytics:platform:query' },
@@ -70,7 +72,7 @@ const PLATFORM_MENU = [
 ]
 
 /** 这两页要占满可视区，不能套 Content 的 24px 内边距。 */
-const FULL_BLEED_PATHS = ['/agency/livedesk', '/agency/bigscreen']
+const FULL_BLEED_PATHS = ['/agency/livedesk', '/agency/bigscreen', '/platform/bigscreen']
 
 export default function AppLayout() {
   const { me, logout, can } = useAuth()
