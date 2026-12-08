@@ -70,6 +70,10 @@ const FILES = [
   '12_im_perm.sql',
   '13_im_agent.sql',
   '18_platform_analytics_perm.sql',
+  // S1：支付流水表（payment_record），只建表不依赖前面任何业务数据，放在序列末尾即可
+  '19_payment.sql',
+  // S1：订单用户侧权限码（order:add / order:query），下单/查单/支付/退款的前置条件
+  '20_order_user_permissions.sql',
 ];
 // 03_sample_queries.sql 为只读样例查询，不在迁移序列中
 

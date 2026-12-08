@@ -113,8 +113,10 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
               <div className="metric-label-text">时间周期</div>
             </div>
             <div className="metric-col-item">
-              <div className="metric-value-text">¥{(itinerary?.budgetSummaryRmb ?? 0).toLocaleString()}</div>
-              <div className="metric-label-text">总预算 (未超支)</div>
+              <div className="metric-value-text">
+                {itinerary?.isEstimated ? '约 ' : ''}¥{(itinerary?.budgetSummaryRmb ?? 0).toLocaleString()}
+              </div>
+              <div className="metric-label-text">{itinerary?.isEstimated ? '总预算 (含估算)' : '总预算 (未超支)'}</div>
             </div>
             <div className="metric-col-item">
               <div className="metric-value-text">{itinerary?.judgeOptimalityScore || '0回头路'}</div>

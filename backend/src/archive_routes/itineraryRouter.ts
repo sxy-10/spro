@@ -1,4 +1,4 @@
-﻿import { Router, Request, Response } from 'express';
+import { Router, Request, Response } from 'express';
 import { TravelPlannerAgent } from '../agent/planner.js';
 import { TravelPlanItinerary } from '../models/types.js';
 import {
@@ -6,6 +6,7 @@ import {
   saveExportRecord,
   getItineraryByNo
 } from '../db/repository.js';
+import { buildExportContent, type ExportFormat } from './exportFormatter.js';
 
 export const itineraryRouter = Router();
 const planner = new TravelPlannerAgent();
@@ -64,43 +65,24 @@ itineraryRouter.post('/optimize', async (req: Request, res: Response): Promise<v
 /**
  * POST /api/itinerary/export
  * 一键导出为微信长文排版或打印版文本，并写入 export_record 表
+ *
+ * S1 改造：排版逻辑抽到 archive_routes/exportFormatter.ts，与正式接口
+ * POST /v1/itineraries/:id/export 共用同一份实现（前端不再自己拼字符串）。
  */
 itineraryRouter.post('/export', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { itinerary } = req.body as { itinerary: TravelPlanItinerary };
+    const { itinerary, format } = req.body as { itinerary: TravelPlanItinerary; format?: ExportFormat };
     if (!itinerary) {
       res.status(400).json({ success: false, message: '缺少行程数据' });
       return;
     }
 
-    let markdownText = `# 🧳 【${itinerary.planTitle}】\n\n`;
-    markdownText += `> ${itinerary.summaryDescription}\n\n`;
-    markdownText += `💰 **预算总估**: ¥${itinerary.estimatedTotalBudgetRmb} | 交通¥${itinerary.budgetBreakdown?.transportationRmb || 0} | 住宿¥${itinerary.budgetBreakdown?.accommodationRmb || 0} | 餐饮¥${itinerary.budgetBreakdown?.mealsRmb || 0}\n\n`;
-    markdownText += `🌤️ **天气与着装**: ${itinerary.essentialKitAndNotices?.weatherOverview || '晴好'}。${itinerary.essentialKitAndNotices?.clothingSuggestions || '穿舒适鞋'}\n\n`;
-    markdownText += `--- \n\n`;
-
-    (itinerary.days || []).forEach((day) => {
-      markdownText += `### 📅 ${day.dateString || `第${day.dayIndex}天`} (${day.cityName})\n`;
-      markdownText += `* **上午**: ${(day.morningActivities || []).map((a) => `${a.attractionName}（建议${a.suggestedDurationHours}小时）`).join('、')}\n`;
-      markdownText += `* **午餐**: ${day.meals?.find((m) => m.mealType === 'lunch')?.restaurantName || '特色餐厅'} (人均¥${day.meals?.find((m) => m.mealType === 'lunch')?.averageCostRmb || 60})\n`;
-      markdownText += `* **下午**: ${(day.afternoonActivities || []).map((a) => a.attractionName).join('、')}\n`;
-      markdownText += `* **晚餐**: ${day.meals?.find((m) => m.mealType === 'dinner')?.restaurantName || '特色夜宵'}\n`;
-      markdownText += `* **晚上**: ${(day.eveningActivities || []).map((a) => a.attractionName).join('、')}\n`;
-      if (day.accommodation) {
-        markdownText += `* **住宿推荐**: 🏨 ${day.accommodation.hotelName} (${day.accommodation.locationSummary}，约¥${day.accommodation.estimatedPricePerNightRmb}/晚)\n`;
-      }
-      markdownText += `* **贴士**: ${(day.dailyTips || []).join('；')}\n\n`;
-    });
-
-    markdownText += `### ⚠️ 旅行避坑与安全指南\n`;
-    (itinerary.essentialKitAndNotices?.avoidTrapTips || []).forEach((tip, idx) => {
-      markdownText += `${idx + 1}. ${tip}\n`;
-    });
-    markdownText += `\n🚑 紧急联络：报警 ${itinerary.essentialKitAndNotices?.emergencyContacts?.policeNumber || '110'} | 旅游维权 ${itinerary.essentialKitAndNotices?.emergencyContacts?.touristAssistanceHotline || '12345'}\n`;
+    const exportFormat: ExportFormat = format === 'PRINT' ? 'PRINT' : 'WECHAT_LONG_TEXT';
+    const markdownText = buildExportContent(itinerary, exportFormat);
 
     // 写入 export_record 表并标记状态
     try {
-      await saveExportRecord(itinerary.itineraryId, 'WECHAT_LONG_TEXT', markdownText);
+      await saveExportRecord(itinerary.itineraryId, exportFormat, markdownText);
     } catch (dbErr: any) {
       console.warn('⚠️ [Database] 导出记录持久化警告:', dbErr.message);
     }
@@ -108,6 +90,7 @@ itineraryRouter.post('/export', async (req: Request, res: Response): Promise<voi
     res.json({
       success: true,
       data: {
+        format: exportFormat,
         formattedContent: markdownText
       }
     });
@@ -115,4 +98,3 @@ itineraryRouter.post('/export', async (req: Request, res: Response): Promise<voi
     res.status(500).json({ success: false, message: error.message || '导出行程失败' });
   }
 });
-

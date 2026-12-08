@@ -58,7 +58,7 @@ export const ALL_TAB_KEYS: readonly FrontTabKey[] = [
  * 下钻页：不出现在底部导航，但由「计划」等业务入口进入（例如点创建计划 → 智能体页）。
  * Tab 可见性 ≠ 页面可达性，否则游客点「创建计划」会被守卫弹回首页，核心闭环走不通。
  */
-export const DRILLDOWN_SCREEN_KEYS: readonly FrontTabKey[] = ['agent', 'itinerary', 'explore', 'consult'];
+export const DRILLDOWN_SCREEN_KEYS: readonly FrontTabKey[] = ['agent', 'itinerary', 'explore', 'consult', 'orders'];
 
 /**
  * 管理类按钮权限码：命中才说明是 B 端 / 平台方视角。
@@ -89,7 +89,9 @@ const FRONT_MENU_ALIASES: Record<FrontTabKey, readonly string[]> = {
   agent: ['/app/agent', 'app:agent', 'c:agent', 'tab:agent'],
   consult: ['/app/consult', 'app:consult', 'c:consult', 'tab:consult', 'im:session:query'],
   explore: ['/app/explore', 'app:explore', 'c:explore', 'tab:explore'],
-  profile: ['/app/profile', 'app:profile', 'c:profile', 'tab:profile']
+  profile: ['/app/profile', 'app:profile', 'c:profile', 'tab:profile'],
+  // S1：我的订单是「我的」下的下钻页，不占底部 5 个主 Tab
+  orders: ['/app/orders', 'app:orders', 'c:orders', 'tab:orders']
 };
 
 const normalize = (value: string): string => value.trim().toLowerCase().replace(/\/+$/, '');

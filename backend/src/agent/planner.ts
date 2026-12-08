@@ -7,7 +7,8 @@ import {
   HotelRecommendation,
   TransportationSegment
 } from '../models/types.js';
-import { AgentToolSet } from './tools.js';
+import { AgentToolSet, type AttractionToolResult } from './tools.js';
+import { estimateRailMinutes, estimateRailPrice } from './tools/transport.js';
 import { chatJson, llmEnabled, llmModel } from './llm.js';
 import { pool } from '../db/connection.js';
 
@@ -396,6 +397,8 @@ export class TravelPlannerAgent {
    * 全自动生成出行方案：DeepSeek 生成 → 严格归一化 → 失败回退本地模板
    */
   async generatePlan(preference: UserTravelPreference): Promise<TravelPlanItinerary> {
+    // 每一单重新统计工具降级情况，避免上一单的估算状态污染这一单
+    this.tools.beginRun();
     if (llmEnabled()) {
       const cfg = await loadServiceConfig();
       const weather = await this.tools.queryWeather(preference.destinationCities[0] || '目的地');
@@ -433,6 +436,9 @@ export class TravelPlannerAgent {
             latency_ms: result.meta.latencyMs,
             tokens: result.meta.usage?.total_tokens,
           };
+          // 天气等工具若已降级，LLM 拿到的上下文也是估算值 —— 整个方案必须跟着标"估算"
+          plan.isEstimated = this.tools.anyEstimated();
+          plan.estimatedTools = this.tools.estimatedTools();
           return plan;
         }
         console.warn('[planner] LLM 输出结构不可用，回退模板引擎');
@@ -449,27 +455,41 @@ export class TravelPlannerAgent {
     const hotelInfo = await this.tools.recommendHotels(primaryCity, preference.budgetTotalRmb / preference.daysCount, '舒适近景点');
     const foodInfo = await this.tools.findLocalFoods(primaryCity, preference.dietaryRestrictions);
 
+    // 景点名/时长/票价来自工具层（有 key 时是高德真实 POI），按城市缓存避免逐日重复请求；
+    // 景点工具内部已有 5 分钟缓存，这里再按城市聚合一次，多天同城只取一次。
+    const attractionsByCity = new Map<string, AttractionToolResult[]>();
+    const attractionsOf = async (city: string): Promise<AttractionToolResult[]> => {
+      const existing = attractionsByCity.get(city);
+      if (existing) return existing;
+      const fresh = await this.tools.searchAttractions(city, []);
+      attractionsByCity.set(city, fresh);
+      return fresh;
+    };
+
     const days: DaySchedule[] = [];
     for (let i = 1; i <= preference.daysCount; i++) {
       const targetCity = preference.destinationCities[(i - 1) % preference.destinationCities.length] || primaryCity;
+      const attractions = await attractionsOf(targetCity);
+      const mainSpot = attractions[0];
+      const secondSpot = attractions[1];
 
       const morningActivity: AttractionItem = {
-        attractionName: `${targetCity}标志性风景区`,
+        attractionName: mainSpot?.attractionName ?? `${targetCity}标志性风景区`,
         timeSlot: 'morning',
-        suggestedDurationHours: 3,
-        ticketPriceRmb: 75,
-        openingHours: '08:30 - 17:30',
-        bookingNotice: '建议提前通过官方预约渠道锁定上午场次，避免排队。',
-        recommendedReason: '光线柔和，空气清新，适合摄影与悠闲漫步。'
+        suggestedDurationHours: mainSpot?.suggestedHours ?? 3,
+        ticketPriceRmb: mainSpot?.ticketPriceRmb ?? 75,
+        openingHours: mainSpot?.openingHours ?? '08:30 - 17:30',
+        bookingNotice: mainSpot?.bookingNotice ?? '建议提前通过官方预约渠道锁定上午场次，避免排队。',
+        recommendedReason: mainSpot?.highlightDescription ?? '光线柔和，空气清新，适合摄影与悠闲漫步。'
       };
       const afternoonActivity: AttractionItem = {
-        attractionName: `${targetCity}历史古街区与艺术馆`,
+        attractionName: secondSpot?.attractionName ?? `${targetCity}历史古街区与艺术馆`,
         timeSlot: 'afternoon',
-        suggestedDurationHours: 2.5,
-        ticketPriceRmb: 0,
-        openingHours: '全天开放',
-        bookingNotice: '免费开放，穿戴舒适步履鞋即可。',
-        recommendedReason: '紧邻上午路线，顺路参观无折返，体验本地市井生活。'
+        suggestedDurationHours: secondSpot?.suggestedHours ?? 2.5,
+        ticketPriceRmb: secondSpot?.ticketPriceRmb ?? 0,
+        openingHours: secondSpot?.openingHours ?? '全天开放',
+        bookingNotice: secondSpot?.bookingNotice ?? '免费开放，穿戴舒适步履鞋即可。',
+        recommendedReason: secondSpot?.highlightDescription ?? '紧邻上午路线，顺路参观无折返，体验本地市井生活。'
       };
       const eveningActivity: AttractionItem = {
         attractionName: `${targetCity}夜市与观景露台`,
@@ -490,9 +510,9 @@ export class TravelPlannerAgent {
       };
       const dinnerMeal: MealRecommendation = {
         mealType: 'dinner',
-        restaurantName: `${targetCity}老饕私房菜`,
-        specialtyDishes: ['精选本地特色汤品', '炭烤鲜味'],
-        averageCostRmb: 85,
+        restaurantName: foodInfo[1]?.restaurantName || `${targetCity}老饕私房菜`,
+        specialtyDishes: [foodInfo[1]?.dishName || '精选本地特色汤品', '炭烤鲜味'],
+        averageCostRmb: foodInfo[1]?.averageCostRmb || 85,
         locationSummary: '夜市商圈核心步行街',
         reason: '当地居民高频复购小馆，性价比高。'
       };
@@ -509,8 +529,13 @@ export class TravelPlannerAgent {
         transportMode: i === 1 ? 'high_speed_rail' : 'taxi',
         origin: i === 1 ? preference.departureCity : `${targetCity}酒店`,
         destination: `${targetCity}首个景点`,
-        estimatedDurationMinutes: i === 1 ? 180 : 25,
-        estimatedCostRmb: i === 1 ? 380 : 35,
+        // 有真实里程时用里程模型算时长/票价，否则退回模板经验值
+        estimatedDurationMinutes: i === 1
+          ? (transportInfo.distanceKm ? estimateRailMinutes(transportInfo.distanceKm) : 180)
+          : 25,
+        estimatedCostRmb: i === 1
+          ? (transportInfo.distanceKm ? estimateRailPrice(transportInfo.distanceKm) : 380)
+          : 35,
         transferTips: i === 1 ? transportInfo.recommendationNotes : '打车或地铁直达，不绕路。'
       }];
 
@@ -563,7 +588,9 @@ export class TravelPlannerAgent {
           touristAssistanceHotline: '12345 (政务与旅游维权热线)'
         }
       },
-      aiMeta: { provider: 'template', model: 'template-v1' }
+      aiMeta: { provider: 'template', model: 'template-v1' },
+      isEstimated: this.tools.anyEstimated(),
+      estimatedTools: this.tools.estimatedTools()
     };
   }
 

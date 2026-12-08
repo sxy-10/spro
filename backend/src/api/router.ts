@@ -7,8 +7,11 @@ import { z } from 'zod';
 import { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
 import { TravelPlannerAgent } from '../agent/planner.js';
-import { generateUlid } from '../db/repository.js';
-import { travelDate, lockSeats, releaseSeats } from './stock.js';
+import { generateUlid, saveExportRecord } from '../db/repository.js';
+import { travelDate, lockSeats, releaseSeats, restoreSoldSeats } from './stock.js';
+import { decidePay, decideRefund, normalizeAmount, PAID_STATUS, REFUND_STATUS } from './orderState.js';
+import { buildExportContent } from '../archive_routes/exportFormatter.js';
+import type { TravelPlanItinerary } from '../models/types.js';
 import { ApiError, id, mobile, utc, money, reply, run, page, list, write, secret, maskMobile, rateLimit, serialize } from './core.js';
 import { authenticateJwt } from '../auth/passport.js';
 import { requirePermission } from '../auth/rbac.js';
@@ -435,9 +438,11 @@ api.post('/plans', requirePermission('itinerary:plan:add'), run(async (req,res) 
     const plan=await planner.generatePlan(preference);
     plan.itineraryId=generateUlid();
     plan.days.forEach((day,i)=>{day.dateString=new Date(Date.parse(body.start_date)+i*86400000).toISOString();});
-    const snapshot = { ...serialize(plan), plan_id:plan.itineraryId, start_date:body.start_date, end_date:body.end_date, is_estimated:true };
+    // S1：工具层有没有降级决定 is_estimated —— 有真数据时不加"约"，降级时必须加
+    const estimated = plan.isEstimated !== false;
+    const snapshot = { ...serialize(plan), plan_id:plan.itineraryId, start_date:body.start_date, end_date:body.end_date, is_estimated:estimated };
     await conn.query(`INSERT INTO itinerary(itinerary_no,user_id,title,summary,status,days_count,nights_count,start_date,end_date,total_budget_rmb,is_estimated)
-      VALUES (?,?,?,?,'PENDING_CONFIRM',?,?,?,?,?,1)`, [plan.itineraryId,res.locals.user.id,plan.planTitle,plan.summaryDescription,preference.daysCount,preference.nightsCount,body.start_date.slice(0,10),body.end_date.slice(0,10),String(preference.budgetTotalRmb)]);
+      VALUES (?,?,?,?,'PENDING_CONFIRM',?,?,?,?,?,?)`, [plan.itineraryId,res.locals.user.id,plan.planTitle,plan.summaryDescription,preference.daysCount,preference.nightsCount,body.start_date.slice(0,10),body.end_date.slice(0,10),String(preference.budgetTotalRmb),estimated?1:0]);
     await conn.query(`INSERT INTO itinerary_version(itinerary_id,version,change_type,snapshot,created_by)
       SELECT id,1,'GENERATE',?,user_id FROM itinerary WHERE itinerary_no=?`, [JSON.stringify(snapshot),plan.itineraryId]);
     return { data:{ ...snapshot, version:1, status:'PENDING_CONFIRM' }, status:201 };
@@ -489,7 +494,7 @@ api.get('/orders', requirePermission('order:query'), run(async(req,res)=>{
   reply(res,await list(pool,`SELECT ${orderFields} ${where}`,`SELECT COUNT(*) total ${where}`,[res.locals.user.id,...(status?[status]:[])],p));
 }));
 api.get('/orders/:id', requirePermission('order:query'), run(async(req,res)=>{
-  const [rows]=await pool.query<RowDataPacket[]>(`SELECT ${orderFields},contact_phone FROM tour_order WHERE id=? AND user_id=?`,[id.parse(req.params.id),res.locals.user.id]);
+  const [rows]=await pool.query<RowDataPacket[]>(`SELECT ${orderFields},contact_phone,paid_at,cancelled_at,refunded_at,refund_reason FROM tour_order WHERE id=? AND user_id=?`,[id.parse(req.params.id),res.locals.user.id]);
   if(!rows.length) throw new ApiError(404,20016,'订单不存在');
   const {contact_phone,...order}=rows[0]; reply(res,{...order,contact_mobile:maskMobile(contact_phone)});
 }));
@@ -502,6 +507,155 @@ api.post('/orders/:id/cancel',run(async(req,res)=>{
     await releaseSeats(conn,rows[0]);
     await conn.query(`UPDATE tour_order SET status='CANCELLED',cancelled_at=UTC_TIMESTAMP(),is_stock_locked=0 WHERE id=?`,[orderId]);
     return {data:{order_id:orderId,status:'CANCELED'}};
+  });
+}));
+
+/* ------------------------------------------------------------------ *
+ * S1 / 组员1：支付闭环（A1）
+ *
+ *  POST /orders/:id/pay    PENDING → PAID，只允许一次；重复点击走幂等重放
+ *  POST /orders/:id/refund PAID/CONFIRMED/COMPLETED → REFUNDED，写 refund_reason
+ *
+ * 四道保险，缺一不可：
+ *   1. 外层 write() 用 Idempotency-Key 重放整个响应 —— 同一次点击两次，第二次不碰业务表；
+ *   2. 事务内 SELECT ... FOR UPDATE 锁订单行 —— 并发两次点击被串行化；
+ *   3. payment_record.order_id 唯一 —— 即使绕过前两层，DB 也插不进第二条流水；
+ *   4. orderState 的纯函数状态机 —— 拒绝跳级（CANCELLED/REFUNDED 不能再付）。
+ * ------------------------------------------------------------------ */
+const paymentChannels = ['WECHAT', 'ALIPAY', 'BALANCE'] as const;
+
+api.post('/orders/:id/pay', requirePermission('order:query'), run(async(req,res)=>{
+  const orderId=id.parse(req.params.id);
+  const body=z.object({channel:z.enum(paymentChannels).default('WECHAT')}).strict().parse(req.body ?? {});
+  // 幂等键既是 api_idempotency 的 scope，也是 payment_record 的审计字段
+  const idempotencyKey=z.string().min(8).max(128).parse(req.get('Idempotency-Key'));
+  await write(req,res,async conn=>{
+    const [rows]=await conn.query<RowDataPacket[]>(
+      `SELECT *,expires_at<=UTC_TIMESTAMP() AS is_expired FROM tour_order WHERE id=? AND user_id=? FOR UPDATE`,
+      [orderId,res.locals.user.id]
+    );
+    if(!rows.length) throw new ApiError(404,20016,'订单不存在');
+    const order=rows[0];
+    // 注意：连接池 bigNumberStrings=true，SQL 比较表达式会以字符串返回（"0"/"1"），
+      // 直接 Boolean("0") 会得到 true，导致支付被误判超时。必须显式转数字。
+      const decision=decidePay(order.status,Number(order.is_expired)===1);
+
+    // 重放：订单已是已支付族状态，返回既有流水，不再写库（连点两次只留一行）
+    if(decision==='REPLAY'){
+      const [payments]=await conn.query<RowDataPacket[]>(
+        'SELECT id,channel,trade_no,paid_at,amount,status FROM payment_record WHERE order_id=?',[orderId]
+      );
+      const payment=payments[0];
+      return {data:{
+        order_id:orderId,order_no:order.order_no,status:PAID_STATUS,
+        amount:normalizeAmount(order.total_amount),
+        channel:payment?.channel ?? body.channel,
+        trade_no:String(payment?.trade_no ?? ''),
+        paid_at:payment?.paid_at ?? order.paid_at ?? null,
+        payment_id:payment?.id ?? null,replayed:true
+      }};
+    }
+    if(decision==='REJECT'){
+      throw new ApiError(409,20011,order.status==='PENDING'
+        ? '订单已超过 15 分钟支付时限，请重新下单'
+        : '订单当前状态不允许支付');
+    }
+
+    // PENDING：锁定名额转已售 → 写支付流水 → 订单置 PAID，三步同一事务，任一失败全回滚
+    await releaseSeats(conn,order,true);
+    const tradeNo=`PAY-${generateUlid()}`;
+    await conn.query(
+      `INSERT INTO payment_record(order_id,order_no,user_id,channel,amount,status,idempotency_key,trade_no,paid_at)
+       VALUES (?,?,?,?,CAST(? AS DECIMAL(12,2)),'PAID',?,?,UTC_TIMESTAMP())`,
+      [orderId,order.order_no,res.locals.user.id,body.channel,normalizeAmount(order.total_amount),idempotencyKey,tradeNo]
+    );
+    await conn.query(`UPDATE tour_order SET status='PAID',paid_at=UTC_TIMESTAMP(),is_stock_locked=0 WHERE id=?`,[orderId]);
+    const [payments]=await conn.query<RowDataPacket[]>(
+      'SELECT id,paid_at FROM payment_record WHERE order_id=?',[orderId]
+    );
+    const payment=payments[0] ?? {};
+    return {data:{
+      order_id:orderId,order_no:order.order_no,status:PAID_STATUS,
+      amount:normalizeAmount(order.total_amount),channel:body.channel,
+      trade_no:tradeNo,paid_at:payment.paid_at ?? null,
+      payment_id:payment.id ?? null,replayed:false
+    }};
+  });
+}));
+
+api.post('/orders/:id/refund', requirePermission('order:query'), run(async(req,res)=>{
+  const orderId=id.parse(req.params.id);
+  const body=z.object({refund_reason:text(255)}).strict().parse(req.body ?? {});
+  await write(req,res,async conn=>{
+    const [rows]=await conn.query<RowDataPacket[]>('SELECT * FROM tour_order WHERE id=? AND user_id=? FOR UPDATE',[orderId,res.locals.user.id]);
+    if(!rows.length) throw new ApiError(404,20016,'订单不存在');
+    const order=rows[0];
+    const decision=decideRefund(order.status);
+
+    // 已退款：重放既有结果（退款按钮连点两次也只退一次）
+    if(decision==='REPLAY'){
+      const [payments]=await conn.query<RowDataPacket[]>(
+        'SELECT id,refunded_at,refund_reason,amount FROM payment_record WHERE order_id=?',[orderId]
+      );
+      const payment=payments[0];
+      return {data:{
+        order_id:orderId,status:REFUND_STATUS,
+        amount:normalizeAmount(order.total_amount),
+        refund_reason:payment?.refund_reason ?? order.refund_reason ?? null,
+        refunded_at:payment?.refunded_at ?? order.refunded_at ?? null,
+        replayed:true
+      }};
+    }
+    if(decision==='REJECT'){
+      throw new ApiError(409,20011,'订单当前状态不允许退款（只有已支付订单可退）');
+    }
+
+    await restoreSoldSeats(conn,order);
+    await conn.query(
+      `UPDATE tour_order SET status='REFUNDED',refunded_at=UTC_TIMESTAMP(),refund_reason=? WHERE id=?`,
+      [body.refund_reason,orderId]
+    );
+    await conn.query(
+      `UPDATE payment_record SET status='REFUNDED',refunded_at=UTC_TIMESTAMP(),refund_reason=? WHERE order_id=?`,
+      [body.refund_reason,orderId]
+    );
+    const [payments]=await conn.query<RowDataPacket[]>(
+      'SELECT id,refunded_at FROM payment_record WHERE order_id=?',[orderId]
+    );
+    const payment=payments[0] ?? {};
+    return {data:{
+      order_id:orderId,status:REFUND_STATUS,
+      amount:normalizeAmount(order.total_amount),
+      refund_reason:body.refund_reason,
+      refunded_at:payment.refunded_at ?? null,
+      replayed:false
+    }};
+  });
+}));
+
+/**
+ * S1 / 组员1：行程导出落库（A6）
+ * POST /itineraries/:id/export
+ * body: { format: 'WECHAT_LONG_TEXT' | 'PRINT' }，默认微信长文
+ *
+ * 与 archive_routes/itineraryRouter.ts 的导出共用 exportFormatter：
+ *   - 内容从 DB 里的最新版本快照生成（不信任前端传的字符串，避免"导出内容与方案不一致"）；
+ *   - 同一份文本写 export_record（user_id 取当前登录人，历史默认值 2 已废弃）；
+ *   - 返回可下载/可打印的文本 + 记录 ID，前端据此做「复制 / 下载.md / 打印版」。
+ */
+api.post('/itineraries/:id/export', requirePermission('itinerary:plan:export'), run(async(req,res)=>{
+  const planNo=z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/).parse(req.params.id);
+  const body=z.object({format:z.enum(['WECHAT_LONG_TEXT','PRINT']).default('WECHAT_LONG_TEXT')}).strict().parse(req.body ?? {});
+  const row=await ownedPlan(pool,planNo,res.locals.user.id);
+  const detail=await planDetail(pool,row);
+  const itinerary=internalPlan(detail) as TravelPlanItinerary;
+  const content=buildExportContent(itinerary,body.format);
+  const recordId=await saveExportRecord(planNo,body.format,content,Number(res.locals.user.id));
+  reply(res,{
+    export_record_id:String(recordId),
+    plan_id:planNo,
+    format:body.format,
+    formatted_content:content
   });
 }));
 api.post('/spots/:id/comments', requirePermission('comment:add'), run(async(req,res)=>{

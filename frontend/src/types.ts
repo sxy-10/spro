@@ -1,4 +1,4 @@
-export type ActiveTabKey = 'plan' | 'itinerary' | 'agent' | 'consult' | 'explore' | 'profile' | 'admin';
+export type ActiveTabKey = 'plan' | 'itinerary' | 'agent' | 'consult' | 'explore' | 'profile' | 'orders' | 'admin';
 
 export interface DayActivityItem {
   timeString?: string;
@@ -28,6 +28,8 @@ export interface DetailedItinerary {
   routeText: string;
   durationSummary: string;
   budgetSummaryRmb: number;
+  /** S1：预算/票价是否含估算（工具层降级时为 true，前端显示"约"） */
+  isEstimated?: boolean;
   judgeOptimalityScore: string;
   judgeCertification: {
     statusTitle: string;
