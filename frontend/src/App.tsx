@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { request, isLoggedIn, logout } from './api';
+import { request, isLoggedIn, logout, exportItinerary } from './api';
 import { useSession } from './hooks/useAuth';
 import { restoreSession } from './lib/auth';
 import { LoginScreen } from './components/LoginScreen';
@@ -19,6 +19,7 @@ import {
 } from './mockData';
 import { MobileShell } from './components/MobileShell';
 import { TabBar } from './components/TabBar';
+import { Icon } from './components/Icon';
 import { ExportModal } from './components/ExportModal';
 import { ForbiddenScreen } from './components/ForbiddenScreen';
 import { deriveAllowedScreens, deriveVisibleTabs, hasConsoleAccess, isScreenAllowed } from './lib/menuTabs';
@@ -30,6 +31,7 @@ const ItineraryScreen = lazy(() => import('./components/ItineraryScreen').then(m
 const ExploreScreen = lazy(() => import('./components/ExploreScreen').then(module => ({ default: module.ExploreScreen })));
 const ConsultChatScreen = lazy(() => import('./components/ConsultChatScreen').then(module => ({ default: module.ConsultChatScreen })));
 const ProfileScreen = lazy(() => import('./components/ProfileScreen').then(module => ({ default: module.ProfileScreen })));
+const OrdersScreen = lazy(() => import('./components/OrdersScreen').then(module => ({ default: module.OrdersScreen })));
 const AdminScreen = lazy(() => import('./components/AdminScreen').then(module => ({ default: module.AdminScreen })));
 
 export default function App() {
@@ -96,6 +98,8 @@ export default function App() {
   // 导出弹窗
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportContent, setExportContent] = useState('');
+  // S1：导出溯源（是否真落库、落了哪条记录、哪个方案）
+  const [exportMeta, setExportMeta] = useState<{ planId?: string; recordId?: string; title?: string }>({});
 
   /**
    * 进入【智能体】页时默认落在哪个模式。
@@ -197,6 +201,8 @@ export default function App() {
           routeText: `${backendPlan.userPreference?.departureCity || '出发地'} ➔ ${backendPlan.userPreference?.destinationCities?.join(' · ') || '目的地'}`,
           durationSummary: `${backendPlan.userPreference?.daysCount || 5}天${backendPlan.userPreference?.nightsCount || 4}晚`,
           budgetSummaryRmb: Number(backendPlan.estimatedTotalBudgetRmb),
+          // S1：后端 is_estimated=1 表示工具层降级 → 预算显示"约"
+          isEstimated: backendPlan.isEstimated === true || backendPlan.isEstimated === 1,
           judgeOptimalityScore: '0回头路',
           judgeCertification: {
             statusTitle: '行程判官认证：无硬伤',
@@ -305,9 +311,9 @@ export default function App() {
     }
   };
 
-  // 导出方案
+  // 导出方案：优先走后端真实导出（落 export_record），未登录/离线时退回本地排版
   const handleExportItinerary = async () => {
-    try {
+    const localFallback = () => {
       let markdown = `# 🧳 【${itinerary.title}】\n\n`;
       markdown += `> ${itinerary.subTagText} | ${itinerary.routeText}\n\n`;
       markdown += `💰 **预估总预算**: ¥${itinerary.budgetSummaryRmb} | 周期: ${itinerary.durationSummary} | 判官评级: ${itinerary.judgeOptimalityScore}\n\n`;
@@ -325,12 +331,26 @@ export default function App() {
       });
 
       markdown += `\n✨ 本出行方案由旅行智能体与行程判官全自动规划生成。`;
-      setExportContent(markdown);
-      setExportModalOpen(true);
-    } catch {
-      setExportContent('导出长文排版生成中...');
-      setExportModalOpen(true);
+      return markdown;
+    };
+
+    const planId = itinerary.planId;
+    // ULID 才是已落库方案；plan_ 开头是模板本地 ID，后端查不到
+    if (isLoggedIn() && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(String(planId ?? ''))) {
+      try {
+        const exported = await exportItinerary(planId, 'WECHAT_LONG_TEXT');
+        setExportContent(exported.formatted_content);
+        setExportMeta({ planId, recordId: exported.export_record_id, title: itinerary.title });
+        setExportModalOpen(true);
+        return;
+      } catch (error) {
+        console.warn('导出落库失败，改用本地排版:', error);
+      }
     }
+
+    setExportContent(localFallback());
+    setExportMeta({ planId: undefined, recordId: undefined, title: itinerary.title });
+    setExportModalOpen(true);
   };
 
   /**
@@ -346,7 +366,7 @@ export default function App() {
       `标题：${itinerary.title}`,
       `周期：${itinerary.durationSummary}`,
       `路线：${itinerary.routeText}`,
-      `预估预算：¥${itinerary.budgetSummaryRmb}（${itinerary.subTagText}）`
+      `预估预算：${itinerary.isEstimated ? '约 ' : ''}¥${itinerary.budgetSummaryRmb}（${itinerary.subTagText}）`
     ].join('\n');
   };
 
@@ -431,6 +451,28 @@ export default function App() {
             }}
           />
         );
+      case 'orders':
+        // S1：我的订单（「我的」页下钻），未登录直接回登录态，避免列表接口 401
+        if (!user || !isLoggedIn()) {
+          return (
+            <div className="screen-orders-container">
+              <div className="itinerary-top-navbar">
+                <button type="button" className="btn-nav-back" onClick={() => setCurrentTab('profile')}>
+                  <Icon name="arrow-left" size={16} className="back-arrow-symbol" /><span>返回</span>
+                </button>
+                <div className="itinerary-screen-title">我的订单</div>
+                <div className="itinerary-nav-actions" />
+              </div>
+              <div className="orders-state-block empty">
+                <Icon name="lock" size={26} />
+                <div className="orders-state-title">登录后查看订单</div>
+                <div className="orders-state-text">订单与支付记录只对本人可见。</div>
+                <button type="button" className="order-btn primary" onClick={() => setShowLoginModal(true)}>去登录</button>
+              </div>
+            </div>
+          );
+        }
+        return <OrdersScreen onBack={() => setCurrentTab('profile')} />;
       case 'profile':
         const rawPhone = String(user?.phone || user?.mobile || '');
         const validPhone = /^1[3-9]\d{9}$/.test(rawPhone) ? rawPhone : '';
@@ -444,6 +486,7 @@ export default function App() {
             onOpenLogin={() => setShowLoginModal(true)}
             onLogout={async () => { try { await logout(); setUser(null); } catch (e) { alert(e instanceof Error ? e.message : '退出失败'); } }}
             onOpenAdminConsole={() => setCurrentTab('admin')}
+            onOpenOrders={() => setCurrentTab('orders')}
             onNavigateToAgent={(prompt) => {
               setCurrentTab('agent');
               handleSendMessage(prompt);
@@ -525,6 +568,9 @@ export default function App() {
         isOpen={exportModalOpen}
         onClose={() => setExportModalOpen(false)}
         exportContent={exportContent}
+        planId={exportMeta.planId}
+        planTitle={exportMeta.title}
+        recordId={exportMeta.recordId}
       />
     </div>
   );

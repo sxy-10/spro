@@ -162,6 +162,8 @@ aiAgentRouter.post('/chat', run(async (req, res) => {
         routeText: `${preference.departureCity} ➔ ${preference.destinationCities.join(' · ')}`,
         durationSummary: `${preference.daysCount}天${preference.nightsCount}晚`,
         budgetSummaryRmb: Number(plan.estimatedTotalBudgetRmb) || preference.budgetTotalRmb,
+        // S1：工具层降级时前端要给预算加"约"，标记必须透传到 C 端
+        isEstimated: plan.isEstimated !== false,
         judgeOptimalityScore: '0回头路',
         judgeCertification: {
           statusTitle: isAuditIntent ? '行程判官认证：0硬伤排查完毕' : '行程判官认证：无硬伤',

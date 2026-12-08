@@ -95,6 +95,10 @@ export interface TravelPlanItinerary {
       touristAssistanceHotline: string;
     };
   };
+  /** S1：本次生成是否含估算/兜底数据（true 时前端预算与票价显示"约"） */
+  isEstimated?: boolean;
+  /** 哪些工具本轮降级了（weather/attraction/transport/hotel/food） */
+  estimatedTools?: string[];
   /** AI 生成溯源信息（模板回退时为 template） */
   aiMeta?: {
     provider: 'deepseek' | 'template';

@@ -4134,3 +4134,507 @@ input:checked + .toggle-slider:before {
   display: inline-flex;
   align-items: center;
 }
+
+/* ==================================================================
+ * S1 / 组员1：支付闭环 + 我的订单 + 导出动作
+ * 命名沿用 b1- / profile- / export- 既有前缀，避免与 B 端后台样式串味
+ * ================================================================== */
+
+/* ---------- 我的订单屏 ---------- */
+.screen-orders-container {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--theme-bg-device);
+}
+
+.orders-filter-bar {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 16px;
+  background: var(--theme-card-white);
+  border-bottom: 1px solid var(--theme-border-color);
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+
+.orders-filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.orders-filter-chip {
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--theme-border-color);
+  background: var(--theme-soft-green);
+  color: var(--theme-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.orders-filter-chip.active {
+  background: var(--theme-brand-green);
+  border-color: var(--theme-brand-green);
+  color: #ffffff;
+}
+
+.orders-scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 96px;
+}
+
+.orders-summary-line {
+  font-size: 12px;
+  color: var(--theme-text-muted);
+  margin: 0 2px 10px;
+}
+
+.order-card {
+  background: var(--theme-card-white);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 10px;
+  box-shadow: 0 4px 14px rgba(25, 33, 28, 0.05);
+  border: 1px solid var(--theme-border-color);
+}
+
+.order-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.order-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--theme-text-primary);
+  line-height: 1.4;
+}
+
+.order-status-badge {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #f1f3f2;
+  color: var(--theme-text-secondary);
+}
+
+.order-status-badge.created { background: #fff3e5; color: #b9691a; }
+.order-status-badge.paid { background: #e8f5ec; color: #25703a; }
+.order-status-badge.confirmed { background: #e8f1ff; color: #2b5ea8; }
+.order-status-badge.completed { background: #eef4ef; color: #3c6b4b; }
+.order-status-badge.refunded { background: #fdecec; color: #b03a3a; }
+.order-status-badge.canceled { background: #f1f3f2; color: #7d8a81; }
+
+.order-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--theme-text-muted);
+}
+
+.order-card-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.order-card-bottom {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--theme-border-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.order-amount {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--theme-dark-green);
+}
+
+.order-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.order-btn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.18s ease;
+}
+
+.order-btn.primary {
+  background: var(--theme-brand-green);
+  color: #fff;
+  border-color: var(--theme-brand-green);
+}
+
+.order-btn.primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.order-btn.ghost {
+  background: #fff;
+  border-color: var(--theme-border-color);
+  color: var(--theme-text-secondary);
+}
+
+.order-btn.ghost.danger {
+  color: #b03a3a;
+  border-color: #f2cccc;
+}
+
+.orders-state-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 48px 16px;
+  color: var(--theme-text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.orders-state-block.error { color: #b03a3a; }
+.orders-state-title { font-size: 15px; font-weight: 700; color: var(--theme-text-primary); }
+.orders-state-text { font-size: 12px; color: var(--theme-text-muted); max-width: 260px; line-height: 1.6; }
+
+.orders-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 6px 0 12px;
+}
+
+.orders-pager-label {
+  font-size: 12px;
+  color: var(--theme-text-muted);
+}
+
+/* ---------- 订单详情抽屉 ---------- */
+.order-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 32, 22, 0.42);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 55;
+}
+
+.order-drawer-sheet {
+  width: 100%;
+  max-width: 420px;
+  max-height: 82vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 20px 20px 0 0;
+  padding: 16px 18px 24px;
+  box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.16);
+}
+
+.order-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.order-detail-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 12.5px;
+  color: var(--theme-text-secondary);
+  border-bottom: 1px dashed #f0f4f1;
+  padding-bottom: 8px;
+}
+
+.order-detail-row strong {
+  color: var(--theme-text-primary);
+  font-weight: 700;
+  text-align: right;
+  word-break: break-all;
+}
+
+.order-detail-amount { color: var(--theme-dark-green) !important; font-size: 15px; }
+
+.order-refund-block {
+  margin-top: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--theme-soft-green);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.order-refund-title { font-size: 13px; font-weight: 700; color: var(--theme-text-primary); }
+
+.order-refund-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.order-refund-input {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--theme-border-color);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  resize: vertical;
+  font-family: inherit;
+  color: var(--theme-text-primary);
+  background: #fff;
+}
+
+.order-refund-input:focus { outline: none; border-color: var(--theme-accent-green); }
+
+/* ---------- 支付弹层 ---------- */
+.pay-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 32, 22, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 62;
+}
+
+.pay-sheet-card {
+  width: 100%;
+  max-width: 420px;
+  background: #fff;
+  border-radius: 22px 22px 0 0;
+  padding: 18px 18px 22px;
+  box-shadow: 0 -14px 34px rgba(0, 0, 0, 0.18);
+  animation: pay-sheet-rise 0.22s ease-out;
+}
+
+@keyframes pay-sheet-rise {
+  from { transform: translateY(18px); opacity: 0.4; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.pay-sheet-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.pay-sheet-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--theme-text-primary);
+}
+
+.pay-sheet-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--theme-text-muted);
+  line-height: 1.4;
+}
+
+.pay-amount-block {
+  padding: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f2f9f4, #eaf5ed);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.pay-amount-label { font-size: 12px; color: var(--theme-text-secondary); }
+.pay-amount-value { font-size: 30px; font-weight: 800; color: var(--theme-dark-green); letter-spacing: -0.5px; }
+.pay-amount-tip { font-size: 11px; color: var(--theme-text-muted); line-height: 1.5; }
+
+.pay-channel-list { display: flex; flex-direction: column; gap: 10px; }
+
+.pay-channel-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--theme-border-color);
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.18s ease;
+}
+
+.pay-channel-item.active {
+  border-color: var(--theme-brand-green);
+  background: var(--theme-soft-green);
+  box-shadow: 0 0 0 3px rgba(37, 88, 44, 0.08);
+}
+
+.pay-channel-item:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.pay-channel-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--theme-light-green);
+  color: var(--theme-brand-green);
+  flex: 0 0 auto;
+}
+
+.pay-channel-text { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.pay-channel-name { font-size: 13.5px; font-weight: 700; color: var(--theme-text-primary); }
+.pay-channel-desc { font-size: 11.5px; color: var(--theme-text-muted); }
+.pay-channel-check { color: var(--theme-brand-green); flex: 0 0 auto; }
+
+.pay-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--theme-text-secondary);
+}
+
+.pay-progress-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--theme-border-green);
+  border-top-color: var(--theme-brand-green);
+  animation: pay-spin 0.9s linear infinite;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+@keyframes pay-spin { to { transform: rotate(360deg); } }
+
+.pay-primary-btn {
+  width: 100%;
+  margin-top: 14px;
+  padding: 13px 16px;
+  border-radius: 999px;
+  border: none;
+  background: var(--theme-brand-green);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.pay-primary-btn:hover:not(:disabled) { background: var(--theme-dark-green); }
+.pay-primary-btn:disabled { opacity: 0.62; cursor: not-allowed; }
+
+.pay-ghost-btn {
+  padding: 12px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--theme-border-color);
+  background: #fff;
+  color: var(--theme-text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pay-sheet-footnote {
+  margin: 10px 2px 0;
+  font-size: 11px;
+  color: var(--theme-text-muted);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.pay-sheet-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px 4px;
+}
+
+.pay-state-icon { color: var(--theme-brand-green); }
+.pay-sheet-state.failed .pay-state-icon { color: #c04545; }
+.pay-state-title { font-size: 16px; font-weight: 800; color: var(--theme-text-primary); }
+.pay-state-amount { font-size: 26px; font-weight: 800; color: var(--theme-dark-green); }
+.pay-state-meta { font-size: 11.5px; color: var(--theme-text-muted); text-align: center; word-break: break-all; }
+.pay-state-hint { font-size: 11.5px; color: var(--theme-accent-green); }
+.pay-state-error { font-size: 12.5px; color: #b03a3a; text-align: center; line-height: 1.6; }
+.pay-state-actions { display: flex; gap: 10px; width: 100%; margin-top: 6px; }
+.pay-state-actions .pay-primary-btn,
+.pay-state-actions .pay-ghost-btn { flex: 1; margin-top: 0; }
+
+/* ---------- 订单入口卡片（我的页） ---------- */
+.profile-orders-entry-card {
+  background: var(--theme-card-white);
+  border-radius: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--theme-border-color);
+  box-shadow: 0 8px 22px rgba(25, 33, 28, 0.05);
+  cursor: pointer;
+  margin-bottom: 12px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.profile-orders-entry-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px rgba(25, 33, 28, 0.09);
+}
+
+/* ---------- 导出弹层新增元素 ---------- */
+.export-modal-title-box { display: flex; flex-direction: column; gap: 2px; }
+
+.export-modal-subtitle {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--theme-text-muted);
+  max-width: 380px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-record-badge {
+  margin: 10px 20px 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--theme-soft-green);
+  border: 1px dashed var(--theme-border-green);
+  color: var(--theme-accent-green);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.btn-modal-copy.ghost {
+  background: #fff;
+  color: var(--theme-text-secondary);
+  border: 1px solid var(--theme-border-color);
+}
+
+.btn-modal-copy.ghost:hover { background: var(--theme-soft-green); color: var(--theme-brand-green); }
+.btn-modal-copy:disabled { opacity: 0.6; cursor: not-allowed; }

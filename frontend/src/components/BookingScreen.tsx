@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { request } from '../api';
 import { SeckillButton } from './SeckillButton';
+import { PaySheet, type PayableOrder } from './PaySheet';
 import { Icon } from './Icon';
 
 interface BookingScreenProps {
@@ -20,6 +21,8 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
   const [stockLoading, setStockLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // S1：下单成功后立刻进入支付弹层，而不是只弹一句"请尽快支付"
+  const [payTarget, setPayTarget] = useState<PayableOrder | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -70,6 +73,19 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
 
   const minDate = new Date().toISOString().split('T')[0];
 
+  /** 打开支付弹层：金额以服务端详情为准（秒杀单的路由回执里没有金额） */
+  const openPayForOrder = async (orderId: string, fallbackAmount?: string) => {
+    const title = `${routes.find((r) => String(r.route_id ?? r.id) === String(routeId))?.title ?? '出行线路'} · ${date || '待定日期'} · ${people}人`;
+    let amount = fallbackAmount ? String(fallbackAmount) : '';
+    try {
+      const detail = await request(`/orders/${orderId}`);
+      amount = String(detail.amount);
+    } catch {
+      // 详情取不到时用回执金额兜底；两者都没有就让用户去「我的订单」确认
+    }
+    setPayTarget({ orderId, orderNo: orderId, amount: amount || '—', title });
+  };
+
   const book = async () => {
     setBusy(true);
     setMessage(null);
@@ -87,8 +103,9 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
       });
       setMessage({
         type: 'success',
-        text: `🎉 订单 #${order.order_id} 锁定成功！金额 ¥${order.amount}，请在 15 分钟内完成确认。`
+        text: `🎉 订单 #${order.order_id} 创建成功，金额 ¥${order.amount}，请在 15 分钟内完成支付。`
       });
+      await openPayForOrder(String(order.order_id), order.amount);
       setStock(await request(`/routes/${routeId}/stock?travel_date=${encodeURIComponent(date)}`));
     } catch (e) {
       setMessage({ type: 'error', text: e instanceof Error ? e.message : '预订失败，请稍后重试' });
@@ -275,6 +292,7 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
                 type: 'success',
                 text: `🎉 秒杀成功！订单 #${orderId} 已由 Redis 削峰队列落库生成，请尽快完成支付！`
               });
+              void openPayForOrder(String(orderId));
             }}
             onError={(err) => {
               setMessage({ type: 'error', text: err });
@@ -285,6 +303,21 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
           />
         )}
       </form>
+
+      {/* S1：下单成功 → 支付确认 → 结果轮询，与「我的订单」页共用同一个弹层 */}
+      <PaySheet
+        isOpen={Boolean(payTarget)}
+        order={payTarget}
+        onClose={() => setPayTarget(null)}
+        onPaid={() => {
+          setMessage({ type: 'success', text: '✅ 支付成功，名额已锁定，可在「我的 → 我的订单」查看详情。' });
+          if (routeId && date) {
+            request(`/routes/${routeId}/stock?travel_date=${encodeURIComponent(date)}`)
+              .then(setStock)
+              .catch(() => undefined);
+          }
+        }}
+      />
     </div>
   );
 }

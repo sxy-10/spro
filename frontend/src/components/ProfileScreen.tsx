@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { BookingScreen } from './BookingScreen';
 import { Icon } from './Icon';
+import { request } from '../api';
 import {
   ProfileFavoriteItem,
   ProfileSubscriptionItem,
@@ -18,6 +19,8 @@ type ActiveModalType = 'favorites' | 'subscriptions' | 'footprint' | 'collection
 
 interface ProfileScreenProps {
   onOpenAdminConsole: () => void;
+  /** S1：进入「我的订单」下钻页 */
+  onOpenOrders?: () => void;
   nickname: string;
   isAdmin: boolean;
   isLoggedIn?: boolean;
@@ -74,10 +77,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onLogout,
   onOpenLogin,
   onNavigateToAgent,
-  defaultMobile
+  defaultMobile,
+  onOpenOrders
 }) => {
   // 弹窗状态
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
+
+  // S1：待支付订单数（登录后才拉，失败静默 —— 只是入口角标，不影响主流程）
+  const [pendingOrderCount, setPendingOrderCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setPendingOrderCount(null);
+      return;
+    }
+    let cancelled = false;
+    request<{ total: number }>('/orders?page=1&size=1&status=CREATED')
+      .then((data) => { if (!cancelled) setPendingOrderCount(Number(data.total) || 0); })
+      .catch(() => { if (!cancelled) setPendingOrderCount(null); });
+    return () => { cancelled = true; };
+  }, [isLoggedIn]);
 
   // 收藏夹状态
   const [favorites, setFavorites] = useState<ProfileFavoriteItem[]>(defaultProfileFavorites);
@@ -363,6 +381,28 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           景点纪念票根、电子手账徽章与行程判官认证文件
         </div>
       </div>
+
+      {/* 我的订单入口（S1） */}
+      {isLoggedIn && (
+        <div
+          className="profile-orders-entry-card"
+          role="button"
+          tabIndex={0}
+          onClick={onOpenOrders}
+          title="查看订单、支付与退款"
+        >
+          <div className="collection-card-title">
+            <span>
+              我的订单
+              {pendingOrderCount ? ` · ${pendingOrderCount} 笔待支付` : ''}
+            </span>
+            <Icon name="arrow-right" size={14} className="card-arrow-mini" />
+          </div>
+          <div className="collection-card-desc">
+            待支付 / 已支付 / 已退款全状态，支持在线支付、取消与申请退款
+          </div>
+        </div>
+      )}
 
       {/* 线路预订卡片 */}
       <BookingScreen
