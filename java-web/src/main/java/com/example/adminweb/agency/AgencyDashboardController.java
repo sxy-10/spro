@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,6 +79,8 @@ public class AgencyDashboardController {
             metrics.put("pending_confirms", 0);
             metrics.put("today_amount", "0.00");
             metrics.put("generated_at", null);
+            // 字段必须存在：前端把 history 当数组直接遍历，缺字段会炸
+            metrics.put("history", List.of());
             metrics.put("source", "preagg_pending");
             return ApiResult.ok(metrics);
         }
@@ -88,6 +91,10 @@ public class AgencyDashboardController {
         metrics.put("today_amount", amount(preagg.path("today_revenue")));
         metrics.put("generated_at", preagg.path("generated_at").isMissingNode()
                 ? null : preagg.path("generated_at").asText(null));
+        // 走势图数据源：Node 侧每轮预聚合都往 Redis 列表追加一个点，这里原样透出。
+        // 不是逐字段重组的 —— 点结构以后变了，前端跟着变即可，BFF 不参与解释。
+        JsonNode history = preagg.path("history");
+        metrics.put("history", history.isArray() ? history : List.of());
         metrics.put("source", "preagg");
         log.debug("大屏预聚合快照 generated_at={}", metrics.get("generated_at"));
         return ApiResult.ok(metrics);
