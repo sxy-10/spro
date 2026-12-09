@@ -3,6 +3,7 @@ import { app } from './app.js';
 import { secret } from './api/core.js';
 import { cleanupExpiredRateLimits } from './api/core.js';
 import { reconcileSeckillStock, warmUpAllSeckillStock } from './api/stockCache.js';
+import { expireUnpaidOrders } from './api/stock.js';
 import { startSeckillConsumer, getQueueStats } from './mq/consumer.js';
 import { startImNotifyConsumer, stopImNotifyConsumer } from './mq/imNotifyConsumer.js';
 import { disconnectKafkaProducer } from './mq/kafka.js';
@@ -97,6 +98,24 @@ void (async () => {
 })();
 
 /* ------------------------------------------------------------------ *
+ * 定时任务：待支付订单超时取消（15 分钟支付窗口）
+ *
+ * 普通单回补 locked_seats，秒杀单回补 seckill_sold_seats 与 Redis，
+ * 每 20 秒扫一次；用户打开订单列表时也会立即触发一次，保证倒计时归零后马上消失。
+ * ------------------------------------------------------------------ */
+const expireOrdersTimer = setInterval(() => {
+  void expireUnpaidOrders().then((cancelled) => {
+    if (cancelled > 0) console.log(JSON.stringify({ event: 'order.expire.cancelled', count: cancelled }));
+  }).catch((error: unknown) => {
+    console.log(JSON.stringify({
+      event: 'order.expire.failed',
+      message: error instanceof Error ? error.message : String(error)
+    }));
+  });
+}, 20 * 1000);
+expireOrdersTimer.unref();
+
+/* ------------------------------------------------------------------ *
  * 定时任务：限流桶清理（api_rate_limit 不再无限增长）
  * ------------------------------------------------------------------ */
 const rateLimitCleanupTimer = setInterval(() => {
@@ -143,6 +162,7 @@ server.on('close', () => {
   });
   clearInterval(rateLimitCleanupTimer);
   clearInterval(reconcileTimer);
+  clearInterval(expireOrdersTimer);
   // 给所有 WS 连接发 4005 再关，客户端据此不再重试（换进程重启才有意义）
   void wsServer.close();
 });

@@ -13,7 +13,9 @@ import DashboardPage from './pages/agency/DashboardPage'
 import RoutesPage from './pages/agency/RoutesPage'
 import RouteFormPage from './pages/agency/RouteFormPage'
 import OrdersPage from './pages/agency/OrdersPage'
+import AgencyFinancePage from './pages/agency/FinancePage'
 import StockPage from './pages/agency/StockPage'
+import SeckillPage from './pages/agency/SeckillPage'
 import CustomersPage from './pages/agency/CustomersPage'
 import LiveDeskPage from './pages/agency/LiveDeskPage'
 import BigScreenPage from './pages/agency/BigScreenPage'
@@ -54,7 +56,11 @@ export default function App() {
         <Route path="routes/new" element={<RouteFormPage />} />
         <Route path="routes/:id/edit" element={<RouteFormPage />} />
         <Route path="orders" element={<OrdersPage />} />
+        {/* B 端财务对账：KPI + 收支流水 + 退款审批（从 App 管理中台收编） */}
+        <Route path="finance" element={<AgencyFinancePage />} />
         <Route path="stock" element={<StockPage />} />
+        {/* S1：秒杀活动管理（名额/秒杀价/时间窗/限购/上下架） */}
+        <Route path="seckill" element={<SeckillPage />} />
         <Route path="customers" element={<CustomersPage />} />
         <Route path="component-demo" element={<ComponentDemoPage />} />
         {/* S3 / rlzn：全文搜索与搜索分析（ES + 数据同步 + 三件套） */}

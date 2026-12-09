@@ -2,20 +2,21 @@ import React from 'react';
 import { AdminMetricsData } from '../types';
 import { AuthPermission } from './AuthPermission';
 import { RoleAdminSection } from './admin/RoleAdminSection';
+import { FinanceSection } from './admin/FinanceSection';
+import { RouteAdminSection } from './admin/RouteAdminSection';
+import { SeckillAdminSection } from './admin/SeckillAdminSection';
 import { Icon } from './Icon';
 
 interface AdminScreenProps {
   adminData: AdminMetricsData;
   onBackToApp?: () => void;
   onAddNewPersona?: () => void;
-  onAddNewRoute?: () => void;
 }
 
 export const AdminScreen: React.FC<AdminScreenProps> = ({
   adminData,
   onBackToApp,
   onAddNewPersona,
-  onAddNewRoute
 }) => {
   return (
     <div className="screen-admin-container">
@@ -72,27 +73,16 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         </div>
       </div>
 
-      {/* 模块 2：线路库与产品快速上架 */}
-      <div className="admin-section-block">
-        <div className="section-title-row">
-          <h3 className="section-title">线路库与产品快速上架</h3>
-          <AuthPermission code="route:line:add"><button type="button" className="btn-section-action" onClick={onAddNewRoute}>+ 上架新路线</button></AuthPermission>
-        </div>
+      {/* 模块 2：线路库：新增/编辑/上下架 */}
+      <RouteAdminSection />
 
-        <div className="admin-item-cards-list">
-          {adminData.routes.map((route) => (
-            <div key={route.id} className="admin-entity-card">
-              <div className="entity-card-content">
-                <div className="entity-card-title">{route.title}</div>
-                <div className="entity-card-desc">{route.description}</div>
-              </div>
-              <AuthPermission code="route:line:delete" mode="disable"><button type="button" className="btn-status-pill-outline">{route.statusText}</button></AuthPermission>
-            </div>
-          ))}
-        </div>
-      </div>
+      {/* 模块 3：秒杀活动：按线路 + 日期新建/编辑/关闭场次 */}
+      <SeckillAdminSection />
 
-      {/* 模块 3：角色与权限配置（RBAC 管理接口接线；无 system:role:query 权限自动隐藏） */}
+      {/* 模块 3：财务与支付对账（B 端 / P 端只读；无 finance:* 权限自动隐藏） */}
+      <FinanceSection />
+
+      {/* 模块 4：角色与权限配置（RBAC 管理接口接线；无 system:role:query 权限自动隐藏） */}
       <RoleAdminSection />
     </div>
   );

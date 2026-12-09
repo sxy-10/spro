@@ -178,7 +178,17 @@ export default function OrdersPage() {
             },
           }}
           columns={[
-            { title: '订单号', dataIndex: 'order_no', width: 190, render: (v: string) => <Text code>{v}</Text> },
+            {
+              title: '订单号',
+              dataIndex: 'order_no',
+              width: 220,
+              render: (v: string, row: PlatformOrderRow) => (
+                <Space size={6}>
+                  <Text code>{v}</Text>
+                  {row.order_source === 'SECKILL' && <Tag color="red">秒杀</Tag>}
+                </Space>
+              ),
+            },
             { title: '所属机构', dataIndex: 'agency_name', width: 150, ellipsis: true },
             { title: '线路', dataIndex: 'route_title', ellipsis: true },
             { title: '人数', dataIndex: 'people_count', width: 70, align: 'right' },
@@ -186,10 +196,17 @@ export default function OrdersPage() {
               title: '金额',
               dataIndex: 'amount',
               key: 'total_amount',
-              width: 110,
+              width: 130,
               align: 'right',
               sorter: true,
-              render: (v: string) => `¥${v}`,
+              render: (v: string, row: PlatformOrderRow) => (
+                <Space direction="vertical" size={0}>
+                  <Text>¥{v}</Text>
+                  {row.order_source === 'SECKILL' && row.unit_price_rmb && (
+                    <Text type="secondary" style={{ fontSize: 12 }}>秒杀价 ¥{row.unit_price_rmb}/人</Text>
+                  )}
+                </Space>
+              ),
             },
             {
               title: '状态',

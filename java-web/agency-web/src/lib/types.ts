@@ -274,12 +274,58 @@ export interface PlatformOrderRow {
   route_title: string
   people_count: number
   amount: string
+  order_source?: 'NORMAL' | 'SECKILL'
+  unit_price_rmb?: string | null
   status: 'PENDING' | 'PAID' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED' | 'REFUNDED'
   contact_name: string | null
   contact_phone: string | null
   travel_date: string
   created_at: string
   paid_at: string | null
+}
+
+/* ==================== B 端：财务对账 ==================== */
+
+export interface AgencyFinanceSummary {
+  agency_id: string | null
+  agency_name: string | null
+  pending_confirm_amount: string
+  pending_confirm_count: number
+  unsettled_amount: string
+  settled_amount: string
+  refunded_amount: string
+  refunded_count: number
+}
+
+export interface AgencyFinanceFlow {
+  order_no: string
+  route_title: string | null
+  people_count: number
+  amount: string
+  status: string
+  created_at: string
+  paid_at: string | null
+  settlement_no: string | null
+  period_label: string | null
+  trade_no: string | null
+  pay_channel: string | null
+  pay_status: string | null
+  refund_reason: string | null
+  settle_status: string
+}
+
+export interface RefundRequestRow {
+  order_id: string
+  order_no: string
+  route_title: string | null
+  agency_name: string | null
+  people_count: number
+  amount: string
+  status: string
+  refund_reason: string | null
+  refund_requested_at: string | null
+  contact_phone: string | null
+  customer: string | null
 }
 
 /* ==================== 平台端：财务结算 ==================== */
@@ -291,6 +337,9 @@ export interface FinanceSummary {
   settled_amount: string
   refund_amount: string
   refund_count: string
+  seckill_gmv: string
+  seckill_order_count: string
+  seckill_refund_amount: string
 }
 
 export interface SettlementRow {

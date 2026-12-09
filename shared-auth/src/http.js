@@ -168,11 +168,18 @@ export async function request(path, method = 'GET', body, options) {
 
   const send = async () => {
     await doSign();
+    const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+      ? AbortSignal.timeout(cfg.timeoutMs)
+      : undefined;
+    // 调用方传了 signal（用户点停止/页面卸载）时，与超时信号合并，任一触发都中止请求。
+    const signal = opts.signal && timeoutSignal
+      ? (typeof AbortSignal.any === 'function' ? AbortSignal.any([opts.signal, timeoutSignal]) : opts.signal)
+      : (opts.signal ?? timeoutSignal);
     const res = await fetch(url, {
       method: verb,
       headers,
       body: bodyText,
-      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(cfg.timeoutMs) : undefined
+      signal
     });
     const env = await res.json().catch(() => ({ code: -1, message: '响应解析失败' }));
     // 401：只有「带着令牌却被拒」才值得换票；匿名请求的 401 直接抛给调用方

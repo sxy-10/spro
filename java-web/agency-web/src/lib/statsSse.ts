@@ -23,6 +23,8 @@ export interface LiveSnapshot {
   degraded: string[]
   /** 以下字段 Node 已返回，旧大屏未用；保留在类型里，后续扩展不用改契约 */
   gmv_today?: number
+  seckill_orders_today?: number
+  seckill_gmv_today?: number
   agent?: {
     pending: number
     serving: number

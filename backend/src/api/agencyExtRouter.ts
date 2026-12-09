@@ -6,6 +6,7 @@ import { ApiError, id, reply, run, page, list, write, maskMobile, serialize } fr
 import { requireAction } from '../auth/rbac.js';
 import { TravelPlannerAgent } from '../agent/planner.js';
 import { generateUlid } from '../db/repository.js';
+import { reviewRefund, listRefundRequests } from './refundReview.js';
 
 /**
  * B 端（旅行社）扩展接口 —— 支撑 Web 端原型 8 页面的真实数据
@@ -63,7 +64,8 @@ const agencyOf = (req: Request) =>
 const adminOrderFields = `o.id, o.id AS order_id, o.order_no, o.product_id AS route_id, p.title AS route_title,
   o.traveler_count AS people_count, o.total_amount AS amount, o.status, o.contact_name, o.contact_phone,
   o.travel_date, o.created_at, o.paid_at, o.confirmed_at, o.confirm_remark, o.cancelled_at, o.refunded_at,
-  o.refund_reason, o.expires_at, o.settlement_id`;
+  o.refund_reason, o.refund_requested_at, o.refund_reviewed_by, o.refund_reviewed_at,
+  o.refund_review_remark, o.expires_at, o.settlement_id`;
 
 const maskOrder = (row: RowDataPacket) => ({
   ...row,
@@ -77,7 +79,7 @@ const maskOrder = (row: RowDataPacket) => ({
 
 agencyExt.get('/admin/orders', requireAction('order:manage', 'query'), run(async (req, res) => {
   const p = page(req.query, ['created_at', 'total_amount', 'travel_date'], {
-    status: z.enum(['PENDING', 'PAID', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'REFUNDED']).optional(),
+    status: z.enum(['PENDING', 'PAID', 'REFUNDING', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'REFUNDED']).optional(),
     route_id: id.optional(),
     travel_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     keyword: z.string().max(50).optional()
@@ -135,6 +137,33 @@ agencyExt.post('/admin/orders/:id/confirm', requireAction('order:manage', 'updat
     return { data: maskOrder(fresh[0]) };
   });
 }));
+
+// ---------------------------------------------------------------------------
+// 退款审批（S1 补）：C 端申请 → 商家审批；与平台侧共用 refundReview 实现
+// ---------------------------------------------------------------------------
+
+agencyExt.get('/admin/finance/refund-requests', requireAction('finance:agency', 'query'), run(async (req, res) => {
+  const rows = await listRefundRequests(pool, {
+    agencyId: agencyOf(req).agency_id, limit: req.query.limit as string | undefined
+  });
+  reply(res, { list: rows, total: rows.length });
+}));
+
+for (const action of ['approve', 'reject'] as const) {
+  agencyExt.post(`/admin/orders/:id/refund/${action}`, requireAction('order:manage', 'update'), run(async (req, res) => {
+    const orderId = id.parse(req.params.id);
+    const body = z.object({ remark: z.string().max(200).optional() }).strict().parse(req.body ?? {});
+    const user = agencyOf(req);
+    await write(req, res, async (conn) => reviewRefund(conn, {
+      orderId,
+      action,
+      reviewerId: user.id,
+      reviewerName: user.nickname,
+      remark: body.remark ?? '',
+      agencyId: user.agency_id
+    }));
+  }));
+}
 
 // ---------------------------------------------------------------------------
 // 特产管理
@@ -487,7 +516,19 @@ agencyExt.put('/admin/teams/:no', requireAction('team:team', 'update'), run(asyn
 // ---------------------------------------------------------------------------
 
 agencyExt.get('/admin/finance/summary', requireAction('finance:agency', 'query'), run(async (_req, res) => {
-  const agencyId = agencyOf(_req).agency_id;
+  const agency = agencyOf(_req);
+  const agencyId = agency.agency_id;
+  // 平台超管也会带 finance:agency:query，但账号不绑商家 —— 这里显式回 agency_id=null，
+  // 让前端能判断「这块对当前账号不适用」，而不是渲染一张空表让人以为没流水。
+  if (!agencyId) {
+    reply(res, {
+      agency_id: null, agency_name: null,
+      pending_confirm_amount: '0', pending_confirm_count: 0,
+      unsettled_amount: '0', settled_amount: '0',
+      refunded_amount: '0', refunded_count: 0
+    });
+    return;
+  }
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT
        COALESCE(SUM(CASE WHEN o.status='PAID' THEN o.total_amount END),0) AS pending_confirm_amount,
@@ -498,20 +539,28 @@ agencyExt.get('/admin/finance/summary', requireAction('finance:agency', 'query')
        COALESCE(SUM(CASE WHEN o.status='REFUNDED' THEN 1 END),0) AS refunded_count
      FROM tour_order o JOIN travel_product p ON p.id=o.product_id
      WHERE p.agency_id=?`, [agencyId]);
-  reply(res, rows[0]);
+  const [agencyRows] = await pool.query<RowDataPacket[]>(
+    'SELECT agency_name FROM travel_agency WHERE id=?', [agencyId]);
+  reply(res, {
+    ...rows[0],
+    agency_id: String(agencyId),
+    agency_name: agencyRows[0]?.agency_name ?? null
+  });
 }));
 
 agencyExt.get('/admin/finance/flows', requireAction('finance:agency', 'query'), run(async (req, res) => {
   const p = page(req.query, ['created_at', 'total_amount'], {
-    status: z.enum(['PENDING', 'PAID', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'REFUNDED']).optional()
+    status: z.enum(['PENDING', 'PAID', 'REFUNDING', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'REFUNDED']).optional()
   });
   const conds = ['p.agency_id = ?', "o.status IN ('PAID','CONFIRMED','COMPLETED','REFUNDED')"];
   const params: unknown[] = [agencyOf(req).agency_id];
   if (p.status) { conds.push('o.status = ?'); params.push(p.status); }
-  const where = ` FROM tour_order o JOIN travel_product p ON p.id=o.product_id LEFT JOIN settlement st ON st.id=o.settlement_id WHERE ${conds.join(' AND ')}`;
+  const where = ` FROM tour_order o JOIN travel_product p ON p.id=o.product_id LEFT JOIN settlement st ON st.id=o.settlement_id
+    LEFT JOIN payment_record pr ON pr.order_id = o.id WHERE ${conds.join(' AND ')}`;
   const data = await list(pool,
     `SELECT o.order_no, p.title AS route_title, o.traveler_count AS people_count, o.total_amount AS amount,
        o.status, o.created_at, o.paid_at, st.settlement_no, st.period_label,
+       pr.trade_no, pr.channel AS pay_channel, pr.status AS pay_status, pr.refund_reason,
        CASE WHEN o.settlement_id IS NULL THEN 'PENDING' ELSE st.status END AS settle_status
        ${where}`,
     `SELECT COUNT(*) AS total ${where}`, params, p, { tieBreaker: 'o.id' });
@@ -784,3 +833,5 @@ agencyExt.patch('/admin/members/:id', requireAction('agency:member', 'update'), 
     return { data: { user_id: String(userId), status: body.status } };
   });
 }));
+
+

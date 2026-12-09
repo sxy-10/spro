@@ -7,7 +7,10 @@
  *   POST /orders/:id/cancel 取消（仅待支付）
  * 新增闭环动作：
  *   POST /orders/:id/pay    → PaySheet 支付弹层
- *   POST /orders/:id/refund → 申请退款（PAID/CONFIRMED/COMPLETED → REFUNDED）
+ *   POST /orders/:id/refund → 申请退款（PAID/CONFIRMED/COMPLETED → REFUNDING，等 B/P 端审批）
+ *
+ * S1 补：退款改审批制后，这里只负责"提交申请"，结果由商家（管理中台）或平台审批；
+ * REFUNDING 期间不再给「申请退款」按钮，详情里显示申请时间与审批备注。
  *
  * 三态齐全：加载中骨架、空态引导、失败重试；分页用「上一页 / 下一页 + 总数」。
  */
@@ -16,7 +19,7 @@ import { Icon } from './Icon';
 import { PaySheet, type PayableOrder } from './PaySheet';
 import { request, refundOrder } from '../api';
 
-type OrderStatus = 'CREATED' | 'PAID' | 'CONFIRMED' | 'COMPLETED' | 'REFUNDED' | 'CANCELED' | string;
+type OrderStatus = 'CREATED' | 'PAID' | 'CONFIRMED' | 'COMPLETED' | 'REFUNDING' | 'REFUNDED' | 'CANCELED' | string;
 
 interface OrderRow {
   order_id: string;
@@ -26,10 +29,14 @@ interface OrderRow {
   amount: string;
   status: OrderStatus;
   created_at?: string;
+  payment_deadline?: string | null;
+  remaining_seconds?: number | string | null;
   paid_at?: string | null;
   cancelled_at?: string | null;
   refunded_at?: string | null;
   refund_reason?: string | null;
+  refund_requested_at?: string | null;
+  refund_review_remark?: string | null;
   contact_mobile?: string | null;
 }
 
@@ -38,7 +45,8 @@ const PAGE_SIZE = 10;
 const STATUS_TABS: Array<{ key: string; label: string }> = [
   { key: '', label: '全部' },
   { key: 'CREATED', label: '待支付' },
-  { key: 'PAID', label: '已支付' },
+  { key: 'PAID', label: '待出行' },
+  { key: 'REFUNDING', label: '退款审核中' },
   { key: 'COMPLETED', label: '已完成' },
   { key: 'REFUNDED', label: '已退款' },
   { key: 'CANCELED', label: '已取消' }
@@ -46,11 +54,22 @@ const STATUS_TABS: Array<{ key: string; label: string }> = [
 
 const STATUS_LABEL: Record<string, string> = {
   CREATED: '待支付',
-  PAID: '已支付',
-  CONFIRMED: '已确认',
+  PAID: '待出行',
+  CONFIRMED: '待出行',
+  REFUNDING: '退款审核中',
   COMPLETED: '已完成',
   REFUNDED: '已退款',
   CANCELED: '已取消'
+};
+
+/** 把“出行日期已过的已支付/已确认订单”在界面上归入已完成，不改数据库状态。 */
+const cstToday = (): string => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+const travelDay = (value?: string | null): string => String(value ?? '').slice(0, 10);
+const displayStatus = (order: OrderRow): string => {
+  const day = travelDay(order.travel_date);
+  return ['PAID', 'CONFIRMED'].includes(order.status) && day !== '' && day < cstToday()
+    ? 'COMPLETED'
+    : order.status;
 };
 
 const REFUND_REASONS = ['行程有变', '人数调整', '重复下单', '其他原因'];
@@ -60,6 +79,22 @@ const formatTime = (value?: string | null): string => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleString('zh-CN', { hour12: false });
+};
+
+/** 待支付订单的剩余支付秒数；pay_deadline 由后端按 UTC 输出，避免浏览器把无时区时间当本地时间。 */
+const remainingSeconds = (order: OrderRow, nowMs: number): number | null => {
+  if (order.status !== 'CREATED') return null;
+  const deadline = order.payment_deadline ? Date.parse(order.payment_deadline) : Number.NaN;
+  if (!Number.isNaN(deadline)) return Math.max(0, Math.floor((deadline - nowMs) / 1000));
+  const fallback = Number(order.remaining_seconds);
+  return Number.isFinite(fallback) ? Math.max(0, fallback) : null;
+};
+
+const formatCountdown = (seconds: number): string => {
+  const total = Math.max(0, seconds);
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`;
 };
 
 interface OrdersScreenProps {
@@ -83,6 +118,12 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
 
   const [payTarget, setPayTarget] = useState<PayableOrder | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const showToast = (text: string) => {
     setToast(text);
@@ -122,6 +163,33 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
   useEffect(() => {
     void load(page, status);
   }, [load, page, status]);
+
+  const hasExpiredOrder = orders.some((order) => {
+    const seconds = remainingSeconds(order, clock);
+    return seconds !== null && seconds <= 0;
+  });
+
+  // 倒计时归零后等后端超时任务收口，再刷新列表；依赖布尔值而不是 clock，避免每秒把定时器重置掉。
+  useEffect(() => {
+    if (!hasExpiredOrder || loading) return;
+    const timer = window.setTimeout(() => { void load(page, status); }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [hasExpiredOrder, loading, load, page, status]);
+
+  const detailExpired = detail !== null
+    && detail.status === 'CREATED'
+    && (remainingSeconds(detail, clock) ?? 1) <= 0;
+
+  useEffect(() => {
+    if (!detailExpired) return;
+    const timer = window.setTimeout(() => {
+      void request<OrderRow>(`/orders/${detail?.order_id}`)
+        .then((fresh) => setDetail(fresh))
+        .catch(() => undefined);
+      void load(page, status);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [detailExpired, detail?.order_id, load, page, status]);
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const routeTitle = (order: OrderRow): string =>
@@ -178,8 +246,8 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
     }
     setBusyAction('refund');
     try {
-      await refundOrder(order.order_id, refundReason.trim());
-      showToast('退款已受理，订单状态已更新为已退款');
+      const result = await refundOrder(order.order_id, refundReason.trim());
+      showToast(result?.replayed ? '退款申请已在审核中，请耐心等待' : '退款申请已提交，等待商家/平台审批');
       setRefundReason('');
       await refreshAfterAction();
     } catch (error) {
@@ -193,11 +261,32 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
     orderId: order.order_id,
     orderNo: order.order_id,
     amount: String(order.amount),
-    title: `${routeTitle(order)} · ${order.travel_date ?? ''} · ${order.people_count ?? 1}人`
+    title: `${routeTitle(order)} · ${travelDay(order.travel_date)} · ${order.people_count ?? 1}人`
   });
+
+  const renderCountdown = (order: OrderRow, inDetail = false) => {
+    const seconds = remainingSeconds(order, clock);
+    if (seconds === null) return null;
+    const urgent = seconds <= 300;
+    return (
+      <div className={`order-countdown${inDetail ? ' detail' : ''}${urgent ? ' urgent' : ''}${seconds <= 0 ? ' expired' : ''}`}>
+        <Icon name="clock" size={14} />
+        {seconds > 0 ? (
+          <span>
+            支付剩余 <strong>{formatCountdown(seconds)}</strong>
+            <span className="order-countdown-note">超时自动取消并释放名额</span>
+          </span>
+        ) : (
+          <span>支付已超时，正在取消订单并释放名额…</span>
+        )}
+      </div>
+    );
+  };
 
   const cardActions = useMemo(
     () => (order: OrderRow) => {
+      const seconds = remainingSeconds(order, clock);
+      const expired = seconds !== null && seconds <= 0;
       const actions: React.ReactNode[] = [
         <button key="detail" type="button" className="order-btn ghost" onClick={() => void openDetail(order)}>
           查看详情
@@ -209,8 +298,9 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
             onClick={() => void handleCancel(order)} disabled={busyAction !== null}>
             {confirmCancelId === order.order_id ? '确认取消？' : '取消订单'}
           </button>,
-          <button key="pay" type="button" className="order-btn primary" onClick={() => setPayTarget(payOrderFor(order))}>
-            去支付
+          <button key="pay" type="button" className="order-btn primary" disabled={busyAction !== null || expired}
+            onClick={() => setPayTarget(payOrderFor(order))}>
+            {expired ? '已超时' : '去支付'}
           </button>
         );
       }
@@ -224,7 +314,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
       return actions;
     },
     // 依赖项里带上会被读取的状态，避免闭包拿到旧值
-    [busyAction, confirmCancelId, routeTitles, detail]
+    [busyAction, confirmCancelId, routeTitles, detail, clock]
   );
 
   return (
@@ -286,15 +376,16 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
               <div key={order.order_id} className="order-card">
                 <div className="order-card-top">
                   <div className="order-card-title">{routeTitle(order)}</div>
-                  <span className={`order-status-badge ${String(order.status).toLowerCase()}`}>
-                    {STATUS_LABEL[order.status] ?? order.status}
+                  <span className={`order-status-badge ${displayStatus(order).toLowerCase()}`}>
+                    {STATUS_LABEL[displayStatus(order)] ?? displayStatus(order)}
                   </span>
                 </div>
                 <div className="order-card-meta">
-                  <span><Icon name="calendar" size={13} /> {order.travel_date ?? '未填日期'}</span>
+                  <span><Icon name="calendar" size={13} /> {travelDay(order.travel_date) || '未填日期'}</span>
                   <span><Icon name="user" size={13} /> {order.people_count ?? 1} 人</span>
                   <span><Icon name="clock" size={13} /> {formatTime(order.created_at)}</span>
                 </div>
+                {renderCountdown(order)}
                 <div className="order-card-bottom">
                   <div className="order-amount">¥{order.amount}</div>
                   <div className="order-actions">{cardActions(order)}</div>
@@ -324,7 +415,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
             <div className="modal-header-row">
               <div className="modal-title-box">
                 <h3 className="modal-title">订单详情</h3>
-                <span className="modal-badge-count">{STATUS_LABEL[detail.status] ?? detail.status}</span>
+                <span className="modal-badge-count">{STATUS_LABEL[displayStatus(detail)] ?? displayStatus(detail)}</span>
               </div>
               <button type="button" className="btn-modal-close" onClick={() => setDetail(null)} aria-label="关闭订单详情">
                 <Icon name="close" size={16} />
@@ -337,20 +428,42 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
               <div className="order-detail-body">
                 <div className="order-detail-row"><span>订单号</span><strong>{detail.order_id}</strong></div>
                 <div className="order-detail-row"><span>线路</span><strong>{routeTitle(detail)}</strong></div>
-                <div className="order-detail-row"><span>出行日期</span><strong>{detail.travel_date ?? '—'}</strong></div>
+                <div className="order-detail-row"><span>出行日期</span><strong>{travelDay(detail.travel_date) || '—'}</strong></div>
                 <div className="order-detail-row"><span>出行人数</span><strong>{detail.people_count ?? 1} 人</strong></div>
                 <div className="order-detail-row"><span>联系手机</span><strong>{detail.contact_mobile ?? '—'}</strong></div>
                 <div className="order-detail-row"><span>订单金额</span><strong className="order-detail-amount">¥{detail.amount}</strong></div>
                 <div className="order-detail-row"><span>下单时间</span><strong>{formatTime(detail.created_at)}</strong></div>
+                {renderCountdown(detail, true)}
                 <div className="order-detail-row"><span>支付时间</span><strong>{formatTime(detail.paid_at)}</strong></div>
                 {(detail.refunded_at || detail.refund_reason) && (
                   <div className="order-detail-row"><span>退款</span><strong>{formatTime(detail.refunded_at)} · {detail.refund_reason ?? '—'}</strong></div>
                 )}
+                {detail.refund_requested_at && (
+                  <div className="order-detail-row">
+                    <span>退款申请</span>
+                    <strong>{formatTime(detail.refund_requested_at)} · {detail.refund_reason ?? '—'}</strong>
+                  </div>
+                )}
+                {detail.refund_review_remark && (
+                  <div className="order-detail-row"><span>审批备注</span><strong>{detail.refund_review_remark}</strong></div>
+                )}
 
                 {detail.status === 'CREATED' && (
-                  <button type="button" className="pay-primary-btn" onClick={() => setPayTarget(payOrderFor(detail))}>
-                    去支付 ¥{detail.amount}
+                  <button type="button" className="pay-primary-btn"
+                    disabled={detailExpired}
+                    onClick={() => setPayTarget(payOrderFor(detail))}>
+                    {detailExpired ? '订单已超时，取消中…' : `去支付 ¥${detail.amount}`}
                   </button>
+                )}
+
+                {detail.status === 'REFUNDING' && (
+                  <div className="order-refund-block">
+                    <div className="order-refund-title">退款审核中</div>
+                    <div className="orders-state-text">
+                      申请已提交（{formatTime(detail.refund_requested_at)}），商家或平台审批通过后自动退款并释放名额；
+                      驳回则回到申请前的状态，可再次申请。
+                    </div>
+                  </div>
                 )}
 
                 {['PAID', 'CONFIRMED', 'COMPLETED'].includes(detail.status) && (

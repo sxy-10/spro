@@ -23,6 +23,7 @@ import {
   LoginOutlined,         // ← 追加（S3 登录日志）
   FileTextOutlined,      // ← 追加（S3 系统日志）
   SearchOutlined,        // ← 追加（S3 全文搜索）
+  FireOutlined,          // ← 追加（S1 秒杀活动）
 } from '@ant-design/icons'
 import { useAuth } from '../lib/auth'
 
@@ -34,7 +35,10 @@ const AGENCY_MENU = [
   { key: '/agency/dashboard', icon: <AppstoreOutlined />, label: '工作台', code: 'order:manage:query' },
   { key: '/agency/routes', icon: <ProfileOutlined />, label: '线路管理', code: 'route:line:query' },
   { key: '/agency/orders', icon: <ShoppingCartOutlined />, label: '订单管理', code: 'order:manage:query' },
+  // B 端财务对账：收款/结算/退款审批，权限码与 Node requireAction 一致
+  { key: '/agency/finance', icon: <MoneyCollectOutlined />, label: '财务对账', code: 'finance:agency:query' },
   { key: '/agency/stock', icon: <DatabaseOutlined />, label: '库存管理', code: 'route:line:query' },
+  { key: '/agency/seckill', icon: <FireOutlined />, label: '秒杀活动', code: 'seckill:activity:query' },
   { key: '/agency/customers', icon: <TeamOutlined />, label: '客户管理', code: 'customer:customer:query' },
   // S3 / rlzn：全文搜索与分析（复用 route:line:query 权限码，与 Node 搜索 API 口径一致）
   { key: '/agency/search', icon: <SearchOutlined />, label: '全文搜索', code: 'route:line:query' },

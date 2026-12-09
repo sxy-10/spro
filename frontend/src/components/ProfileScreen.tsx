@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { BookingScreen } from './BookingScreen';
 import { Icon } from './Icon';
 import { request } from '../api';
 import {
@@ -18,16 +17,15 @@ import {
 type ActiveModalType = 'favorites' | 'subscriptions' | 'footprint' | 'collection' | 'settings' | 'editProfile' | null;
 
 interface ProfileScreenProps {
-  onOpenAdminConsole: () => void;
   /** S1：进入「我的订单」下钻页 */
   onOpenOrders?: () => void;
+  /** 进入独立的线路预订单页，而不是在「我的」页内展开 */
+  onOpenBooking?: () => void;
   nickname: string;
-  isAdmin: boolean;
   isLoggedIn?: boolean;
   onLogout: () => void;
   onOpenLogin?: () => void;
   onNavigateToAgent?: (prompt: string) => void;
-  defaultMobile?: string;
 }
 
 const AVATAR_EMOJI_OPTIONS = ['🐼', '🏔️', '🎒', '✈️', '🌊', '🧳'];
@@ -70,15 +68,13 @@ function readLocalImageAsAvatar(file: File): Promise<string> {
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
-  onOpenAdminConsole,
   nickname,
-  isAdmin,
   isLoggedIn = true,
   onLogout,
   onOpenLogin,
   onNavigateToAgent,
-  defaultMobile,
-  onOpenOrders
+  onOpenOrders,
+  onOpenBooking
 }) => {
   // 弹窗状态
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
@@ -301,7 +297,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </button>
           </div>
           <div className="user-membership-badge">
-            {isLoggedIn ? (isAdmin ? '平台超级管理员' : '智能体验深度定制会员') : '游客体验模式 (免登录畅享)'}
+            {isLoggedIn ? '智能体验深度定制会员' : '游客体验模式 (免登录畅享)'}
           </div>
         </div>
         {!isLoggedIn && onOpenLogin && (
@@ -404,28 +400,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       )}
 
-      {/* 线路预订卡片 */}
-      <BookingScreen
-        defaultMobile={defaultMobile}
-        isLoggedIn={isLoggedIn}
-        onOpenLogin={onOpenLogin}
-      />
+      {/* 线路预订入口：跳转到独立预订页 */}
+      <button type="button" className="booking-launch-card" onClick={onOpenBooking}>
+        <span className="booking-launch-icon" aria-hidden="true"><Icon name="ticket" size={20} /></span>
+        <span className="booking-launch-copy">
+          <strong>出行线路快速预订</strong>
+          <small>常规预订 / 限时秒杀 · 选线路、填人数手机号即可下单</small>
+        </span>
+        <span className="booking-launch-cta">
+          去预订 <Icon name="arrow-right" size={14} />
+        </span>
+      </button>
 
-      {/* 管理中台快捷入口 */}
-      {isAdmin && (
-        <div
-          className="profile-admin-entrance-card"
-          onClick={onOpenAdminConsole}
-          role="button"
-          tabIndex={0}
-        >
-          <div className="admin-entrance-left">
-            <div className="entrance-title">旅行社智能体管理中台</div>
-            <div className="entrance-desc">查看全网行程并发、转化漏斗与人设引擎</div>
-          </div>
-          <div className="entrance-arrow"><Icon name="arrow-right" size={16} /></div>
-        </div>
-      )}
+      {/* 管理中台入口已移除：管理端统一收归 Web（/agency/*、/platform/*） */}
 
       {/* 登录/退出登录按钮 */}
       {isLoggedIn ? (

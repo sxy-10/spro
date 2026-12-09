@@ -1,12 +1,85 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import express from 'express';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { chat, llmBaseUrl, llmEnabled, llmInfo, llmKey, llmModel, setRuntimeKey } from '../agent/llm.js';
 import { TravelPlannerAgent } from '../agent/planner.js';
 import { TravelPlanItinerary } from '../models/types.js';
+import { pool } from '../db/connection.js';
+import { authenticateJwt, type AuthenticatedUserPayload } from '../auth/passport.js';
 import { ApiError, reply, run } from './core.js';
+import { parseMultipart, saveUploads, loadOwnedAttachments } from './aiAttachments.js';
 
 export const aiAgentRouter = Router();
 const planner = new TravelPlannerAgent();
+
+/** /ai/chat 允许匿名体验，但带 Bearer 时解析出用户，用于会话与附件落库。 */
+const optionalAuth = (req: Request, res: Response, next: NextFunction) => {
+  if (!req.headers.authorization) {
+    next();
+    return;
+  }
+  authenticateJwt(req, res, (error?: unknown) => {
+    if (error) {
+      // 令牌无效不把聊天打回 401：匿名体验仍然可用，只是不落库。
+      console.warn(JSON.stringify({
+        event: 'ai.optional_auth_failed',
+        message: error instanceof Error ? error.message : String(error)
+      }));
+    }
+    next();
+  });
+};
+
+const currentUserId = (res: Response): number | null => {
+  const user = (res.locals as { user?: AuthenticatedUserPayload }).user;
+  return user ? Number(user.id) : null;
+};
+
+async function resolveSession(userId: number, sessionId: number | undefined, firstMessage: string): Promise<number> {
+  if (sessionId !== undefined) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT id, user_id FROM chat_session WHERE id=? LIMIT 1', [sessionId]
+    );
+    if (!rows.length) throw new ApiError(404, 20016, '会话不存在');
+    if (Number(rows[0].user_id) !== userId) throw new ApiError(403, 20013, '无权访问该会话');
+    return Number(rows[0].id);
+  }
+  const [inserted] = await pool.query<ResultSetHeader>(
+    `INSERT INTO chat_session (user_id, title, message_count)
+     VALUES (?, ?, 0)`,
+    [userId, firstMessage.replace(/\s+/g, ' ').slice(0, 30) || '新的出行咨询']
+  );
+  return Number(inserted.insertId);
+}
+
+async function insertMessage(
+  sessionId: number,
+  sender: 'USER' | 'ASSISTANT',
+  content: string,
+  intentTags: string[] = [],
+  toolTags: string[] = []
+): Promise<number> {
+  const [inserted] = await pool.query<ResultSetHeader>(
+    `INSERT INTO chat_message (session_id, sender, content, intent_tags, tool_tags)
+     VALUES (?, ?, ?, ?, ?)`,
+    [
+      sessionId,
+      sender,
+      content,
+      intentTags.length ? JSON.stringify(intentTags) : null,
+      toolTags.length ? JSON.stringify(toolTags) : null
+    ]
+  );
+  await pool.query(
+    `UPDATE chat_session
+        SET message_count=message_count+1, last_active_at=UTC_TIMESTAMP()
+      WHERE id=?`,
+    [sessionId]
+  );
+  return Number(inserted.insertId);
+}
 
 /** 获取当前 DeepSeek / 大模型集成状态 */
 aiAgentRouter.get('/status', run(async (_req, res) => {
@@ -64,12 +137,36 @@ aiAgentRouter.post('/test', run(async (req, res) => {
 }));
 
 /**
+ * POST /v1/ai/attachments
+ * multipart/form-data，一次最多 3 个、单个 ≤5MB；返回 attachment_id 列表。
+ * 上传只落附件表（message_id 为空），发送消息时再把附件挂到那条 USER 消息上。
+ */
+aiAgentRouter.post(
+  '/attachments',
+  express.raw({ type: 'multipart/form-data', limit: '20mb' }),
+  authenticateJwt,
+  run(async (req, res) => {
+    const user = (res.locals as { user: AuthenticatedUserPayload }).user;
+    if (!Buffer.isBuffer(req.body)) throw new ApiError(400, 10001, '附件请求体格式不正确');
+    const uploads = parseMultipart(req.body, req.headers['content-type']);
+    const saved = await saveUploads(Number(user.id), uploads);
+    reply(res, { attachments: saved, count: saved.length }, 201);
+  })
+);
+
+/**
  * 智能体核心对话接口 (POST /v1/ai/chat)
  * 支持多轮历史对话 + DeepSeek 驱动 + 行程判官把关 + 自动生成排期附言
  */
-aiAgentRouter.post('/chat', run(async (req, res) => {
+aiAgentRouter.post('/chat', optionalAuth, run(async (req, res) => {
+  // 先判长度再交给 zod：超过 2000 字按 413（请求体过大）而不是 400。
+  if (typeof req.body?.message === 'string' && req.body.message.length > 2000) {
+    throw new ApiError(413, 10001, '单条消息不能超过 2000 字');
+  }
   const body = z.object({
-    message: z.string().trim().min(1, '请输入提问或需求'),
+    message: z.string().trim().min(1, '请输入提问或需求').max(2000, '单条消息不能超过 2000 字'),
+    session_id: z.coerce.number().int().positive().optional(),
+    attachments: z.array(z.string().uuid()).max(3).optional(),
     history: z.array(z.object({
       sender: z.enum(['user', 'agent']),
       content: z.string()
@@ -77,14 +174,39 @@ aiAgentRouter.post('/chat', run(async (req, res) => {
     apiKey: z.string().optional()
   }).strict().parse(req.body);
 
+  const userId = currentUserId(res);
+  const requestId = randomUUID();
+  let sessionId: number | null = null;
+  let userMessageId: number | null = null;
+  let attachmentNames: string[] = [];
+
+  // 1. 落库（只有登录用户）：先建/校验会话，再写 USER 消息，最后把附件挂到这条消息。
+  if (userId !== null) {
+    sessionId = await resolveSession(userId, body.session_id, body.message);
+    userMessageId = await insertMessage(sessionId, 'USER', body.message);
+    if (body.attachments?.length) {
+      const attachments = await loadOwnedAttachments(userId, body.attachments);
+      attachmentNames = attachments.map((item) => String(item.file_name));
+      const placeholders = body.attachments.map(() => '?').join(',');
+      await pool.query(
+        `UPDATE chat_attachment SET message_id=?
+          WHERE user_id=? AND attachment_id IN (${placeholders})`,
+        [userMessageId, userId, ...body.attachments]
+      );
+    }
+  }
+
   const userText = body.message;
+  const promptText = attachmentNames.length
+    ? `${userText}\n\n[用户上传附件：${attachmentNames.join('、')}。请结合文件名与用户描述理解意图；无法读取文件内容时明确说明。]`
+    : userText;
   const customKey = body.apiKey?.trim();
   const isDeepSeekReady = llmEnabled(customKey);
 
   const isAuditIntent = /判官|把关|审查|硬伤|折返|合理度|避坑/.test(userText);
   const isPlanIntent = /天|晚|预算|去|到|旅游|旅行|方案|行程|定制|创建/.test(userText) || isAuditIntent;
 
-  // 1. 构建 DeepSeek 对话上下文
+  // 2. 构建 DeepSeek 对话上下文
   const systemPrompt = `你是一个全自动个性化旅行规划系统的智能体助手兼「行程判官」，专门为旅行者提供一站式、高品质、无硬伤的行程规划、把关审查与出行建议。
 口吻要求：
 - 称呼用户为「主人」；
@@ -110,11 +232,20 @@ aiAgentRouter.post('/chat', run(async (req, res) => {
     }
   }
 
-  conversationMessages.push({ role: 'user', content: userText });
+  conversationMessages.push({ role: 'user', content: promptText });
 
   let replyText = '';
   let aiModelUsed = 'rule-engine';
   let latencyMs = 0;
+
+  // 客户端点“停止/断开连接”时中止上游 LLM，别让已关闭的请求继续烧 token。
+  const abortController = new AbortController();
+  const abortOnClientClose = () => {
+    if (!res.writableEnded) abortController.abort();
+  };
+  // req 的 close 在请求体读完后就会触发，不能用来判断“客户端取消”；监听响应关闭才对。
+  req.on('aborted', abortOnClientClose);
+  res.on('close', abortOnClientClose);
 
   // 2. 调用 DeepSeek 大模型（如果可用）
   if (isDeepSeekReady) {
@@ -123,7 +254,8 @@ aiAgentRouter.post('/chat', run(async (req, res) => {
       temperature: 0.7,
       maxTokens: 1500,
       timeoutMs: 45000,
-      apiKey: customKey
+      apiKey: customKey,
+      signal: abortController.signal
     });
     latencyMs = Date.now() - started;
     if (chatResult && chatResult.content) {
@@ -226,8 +358,21 @@ aiAgentRouter.post('/chat', run(async (req, res) => {
     }
   }
 
+  req.off('aborted', abortOnClientClose);
+  res.off('close', abortOnClientClose);
+
+  // 用户主动停止时不把半截回答写进会话，避免下次接着一段残缺上下文继续聊。
+  const assistantMessageId = sessionId !== null && !abortController.signal.aborted
+    ? await insertMessage(sessionId, 'ASSISTANT', replyText, semanticTags, toolTags)
+    : null;
+
   reply(res, {
     reply: replyText,
+    request_id: requestId,
+    session_id: sessionId === null ? null : String(sessionId),
+    message_id: assistantMessageId === null ? null : String(assistantMessageId),
+    user_message_id: userMessageId === null ? null : String(userMessageId),
+    attachments: body.attachments ?? [],
     semanticTags,
     toolTags,
     itinerary: generatedItinerary,

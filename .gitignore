@@ -59,6 +59,9 @@ target/
 # 本地临时诊断/流水线输出
 output/
 
+# 智能体附件上传目录（运行时生成，含用户文件）
+backend/uploads/
+
 # Capacitor Android 平台（本地 npx cap add android 生成，含本机 SDK 路径与构建产物，团队用 cap sync 重建）
 frontend/android/
 

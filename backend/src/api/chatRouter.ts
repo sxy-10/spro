@@ -29,11 +29,13 @@ chatRouter.get('/sessions/:id/messages', requirePermission('chat:message:query')
   );
   if (!sessions.length) throw new ApiError(404, 20016, '会话不存在');
 
-  const pagination = page(req.query, ['created_at']);
+  const pagination = page({ ...req.query, sort: 'created_at' }, ['created_at']);
   const where = 'FROM chat_message WHERE session_id = ?';
   reply(res, await list(
     pool,
-    `SELECT CAST(id AS CHAR) AS message_id, sender, content, itinerary_id, created_at ${where}`,
+    `SELECT CAST(id AS CHAR) AS message_id,
+            CASE sender WHEN 'ASSISTANT' THEN 'AGENT' ELSE sender END AS sender,
+            content, itinerary_id, created_at ${where}`,
     `SELECT COUNT(*) AS total ${where}`,
     [sessionId],
     pagination

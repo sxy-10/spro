@@ -47,9 +47,14 @@ export interface SeckillPollResult {
 export async function sendSeckill(
   routeId: number | string,
   date: string,
-  people: number = 1
+  people: number = 1,
+  contactMobile?: string
 ): Promise<SeckillSubmitResult> {
-  return request<SeckillSubmitResult>(`/seckill/${routeId}`, 'POST', { date, people });
+  return request<SeckillSubmitResult>(`/seckill/${routeId}`, 'POST', {
+    date,
+    people,
+    ...(contactMobile ? { contact_mobile: contactMobile } : {})
+  });
 }
 
 /**

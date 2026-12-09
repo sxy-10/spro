@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import compression from 'compression';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { api } from './api/router.js';
 import { seckillRouter } from './api/seckillRouter.js';
 import { ApiError, errors, reply, run } from './api/core.js';
@@ -55,7 +56,9 @@ app.use(cors({
 app.use(compression());
 app.use(express.json({ limit: '64kb', strict: true }));
 app.use((req, _res, next) => {
-  if (['POST','PUT','PATCH'].includes(req.method) && !req.is('application/json')) {
+  // S1：智能体附件上传走 multipart，不能按 JSON 拦截；由路由内的 raw 解析器处理。
+  const isAiAttachmentUpload = req.method === 'POST' && /^\/v1\/ai\/attachments\/?$/.test(req.path);
+  if (['POST','PUT','PATCH'].includes(req.method) && !req.is('application/json') && !isAiAttachmentUpload) {
     next(new ApiError(400,10001,'请求必须使用 application/json')); return;
   }
   if (Object.keys(req.query).some(k => /token|api[_-]?key/i.test(k))) {
@@ -65,6 +68,10 @@ app.use((req, _res, next) => {
 });
 app.use(passport.initialize());
 app.use(requestLoggingMiddleware);
+
+// S1：智能体附件落盘后的只读访问。文件名是随机 UUID，不暴露用户信息。
+const uploadRoot = path.join(__dirname, '../uploads');
+app.use('/uploads', express.static(path.join(uploadRoot), { maxAge: '1h', fallthrough: true }));
 /**
  * 阶段六新增：队列与 Redis 的可观测性接口。
  *
@@ -86,8 +93,9 @@ app.get('/v1/health', (_req, res) => res.status(200).json({
 }));
 app.use('/v1', eventsRouter);
 app.use('/v1', recRouter);
-app.use('/v1', api);
+// 秒杀场次查询是匿名接口，必须挂在带全局鉴权的 api 之前，否则 C 端未登录会被 401。
 app.use('/v1', seckillRouter);
+app.use('/v1', api);
 app.use('/v1', imRouter);
 app.use('/v1', imAgentRouter);
 app.use('/v1', statsRouter);

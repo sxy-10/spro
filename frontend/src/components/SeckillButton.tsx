@@ -10,12 +10,14 @@ export type SeckillButtonStatus =
   | 'SUCCESS'     // 抢购成功
   | 'SOLD_OUT'    // 已售罄
   | 'FAILED'      // 抢购失败
+  | 'LIMITED'     // 本人该场已买满限购，不可再抢
   | 'TIMEOUT';    // 排队超时
 
 interface SeckillButtonProps {
   routeId: number | string;
   travelDate: string;
   peopleCount: number;
+  contactMobile?: string;
   targetStartTime?: Date | string | null;
   isLoggedIn?: boolean;
   onOpenLogin?: () => void;
@@ -31,6 +33,7 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
   routeId,
   travelDate,
   peopleCount,
+  contactMobile,
   targetStartTime = null,
   isLoggedIn = true,
   onOpenLogin,
@@ -82,7 +85,7 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
   // 执行秒杀点击
   const handleClickSeckill = async (e: React.MouseEvent) => {
     e.preventDefault();
-    if (disabled || status === 'SUBMITTING' || status === 'POLLING' || status === 'SOLD_OUT' || status === 'WAITING') {
+    if (disabled || status === 'SUBMITTING' || status === 'POLLING' || status === 'SOLD_OUT' || status === 'WAITING' || status === 'LIMITED') {
       return;
     }
 
@@ -101,7 +104,7 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
 
     try {
       // 2. 发起预扣请求 POST /v1/seckill/:routeId
-      const submitRes = await sendSeckill(routeId, travelDate, peopleCount);
+      const submitRes = await sendSeckill(routeId, travelDate, peopleCount, contactMobile);
 
       // 若售罄
       if (submitRes.status === 'sold_out') {
@@ -140,6 +143,10 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
       if (errMsg.includes('sold_out') || errMsg.includes('售罄') || errMsg.includes('不足')) {
         setStatus('SOLD_OUT');
         onSoldOut?.();
+      } else if (errMsg.includes('已抢购') || errMsg.includes('限购')) {
+        // 后端 409 的限购真源校验：本人这场已经买满，不是"抢购失败"，别引导用户重试
+        setStatus('LIMITED');
+        onError?.(errMsg);
       } else {
         setStatus('FAILED');
         onError?.(errMsg);
@@ -189,6 +196,12 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
             <span>抢购失败 (点击重试)</span>
           </span>
         );
+      case 'LIMITED':
+        return (
+          <span className="seckill-btn-content">
+            <span>本场你已抢购，不可重复抢购</span>
+          </span>
+        );
       case 'TIMEOUT':
         return (
           <span className="seckill-btn-content">
@@ -211,7 +224,8 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
     status === 'WAITING' ||
     status === 'SUBMITTING' ||
     status === 'POLLING' ||
-    status === 'SOLD_OUT';
+    status === 'SOLD_OUT' ||
+    status === 'LIMITED';
 
   return (
     <button

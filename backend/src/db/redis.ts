@@ -353,6 +353,56 @@ export async function preDeductStock(stockKey: string, need: number): Promise<Pr
   return { ok: false, reason: 'sold_out', remaining: Number(remaining) };
 }
 
+export interface PreDeductSeckillResult {
+  ok: boolean;
+  reason: 'ok' | 'sold_out' | 'limit_exceeded' | 'not_warmed' | 'redis_unavailable';
+  remaining: number | null;
+  used: number | null;
+}
+
+/**
+ * 秒杀专用预扣：库存与「每人已购」在同一个 Lua 里判定并写入。
+ * 不能用 preDeductStock 后再 INCR 用户计数：两条命令之间并发会超限购。
+ */
+export async function preDeductSeckill(
+  stockKey: string,
+  userKey: string,
+  need: number,
+  perUserLimit: number,
+  userKeyTtlSeconds: number
+): Promise<PreDeductSeckillResult> {
+  if (!Number.isInteger(need) || need <= 0) throw new Error('preDeductSeckill 的 need 必须是正整数');
+  if (!Number.isInteger(perUserLimit) || perUserLimit <= 0) throw new Error('perUserLimit 必须是正整数');
+
+  const result = await evalScript<[number, number, number]>(
+    'seckill_reserve.lua',
+    [redisKey(stockKey), redisKey(userKey)],
+    [need, perUserLimit, Math.max(60, userKeyTtlSeconds)]
+  );
+  if (!result) return { ok: false, reason: 'redis_unavailable', remaining: null, used: null };
+
+  const [code, remaining, used] = result.map(Number);
+  if (code === 1) return { ok: true, reason: 'ok', remaining, used };
+  if (code === 0) return { ok: false, reason: 'limit_exceeded', remaining, used };
+  if (code === -1) return { ok: false, reason: 'not_warmed', remaining: null, used: null };
+  return { ok: false, reason: 'sold_out', remaining, used };
+}
+
+/** 预扣失败（发布 MQ 失败）时把库存和每人已购一起回补。 */
+export async function refundSeckillReservation(
+  stockKey: string,
+  userKey: string,
+  need: number
+): Promise<{ remaining: number; used: number } | null> {
+  const result = await evalScript<[number, number, number]>(
+    'refund_seckill.lua',
+    [redisKey(stockKey), redisKey(userKey)],
+    [need]
+  );
+  if (!result || Number(result[0]) !== 1) return null;
+  return { remaining: Number(result[1]), used: Number(result[2]) };
+}
+
 /** 仅测试/排障用：读取当前库存（null = key 不存在） */
 export async function readStock(stockKey: string): Promise<number | null> {
   const instance = getRedis();

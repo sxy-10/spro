@@ -54,7 +54,7 @@ test('S1 payment: idempotent pay / refund state machine', async () => {
     if (sql.includes('api_rate_limit')) return [sql.startsWith('SELECT') ? [{ hits: 1 }] : {}];
     if (sql.includes('AS role_code') || sql.includes('AS permission_code')) return [[]];
     if (sql.includes('FROM sys_user_role ur') && sql.includes('p.code')) {
-      return [[{ code: 'order:query' }, { code: 'itinerary:plan:export' }]];
+      return [[{ code: 'order:query' }, { code: 'order:manage:update' }, { code: 'itinerary:plan:export' }]];
     }
     if (sql.includes('JOIN sys_user')) return [[{ id: '1', role: 'TOURIST', agency_id: null }]];
     if (sql.startsWith('INSERT IGNORE INTO api_idempotency')) {
@@ -94,6 +94,9 @@ test('S1 payment: idempotent pay / refund state machine', async () => {
     if (sql.startsWith('SELECT id,refunded_at,refund_reason,amount FROM payment_record')) {
       return [payments.filter((row) => row.order_id === String(args[0]))];
     }
+    if (sql.startsWith('SELECT amount, refunded_at FROM payment_record')) {
+      return [payments.filter((row) => row.order_id === String(args[0]))];
+    }
     if (sql.startsWith("UPDATE payment_record SET status='REFUNDED'")) {
       const row = payments.find((item) => item.order_id === String(args[1]));
       if (row) { row.status = 'REFUNDED'; row.refund_reason = String(args[0]); row.refunded_at = '2026-12-08T01:00:00.000Z'; }
@@ -115,7 +118,28 @@ test('S1 payment: idempotent pay / refund state machine', async () => {
       order.status = 'PAID'; order.paid_at = '2026-12-08T00:00:00.000Z'; order.is_stock_locked = 0; return [{}];
     }
     if (sql.startsWith("UPDATE tour_order SET status='REFUNDED'")) {
-      order.status = 'REFUNDED'; order.refund_reason = String(args[0]); order.refunded_at = '2026-12-08T01:00:00.000Z'; return [{}];
+      order.status = 'REFUNDED'; order.refunded_at = '2026-12-08T01:00:00.000Z'; return [{}];
+    }
+    // S1 补：C 端改成"申请退款"→ REFUNDING；审批通过由 B/P 端接口触发
+    if (sql.startsWith("UPDATE tour_order SET status='REFUNDING'")) {
+      order.refund_prev_status = String(args[0]);
+      order.refund_reason = String(args[1]);
+      order.refund_requested_at = '2026-12-08T00:30:00.000Z';
+      order.status = 'REFUNDING';
+      return [{}];
+    }
+    if (sql.startsWith('UPDATE tour_order SET status=?, refund_requested_at=NULL')) {
+      order.status = String(args[0]);
+      order.refund_prev_status = null;
+      order.refund_requested_at = null;
+      return [{}];
+    }
+    // 审批通过：订单行带 agency_id（平台视角不过滤，商家视角会校验）
+    if (sql.startsWith('SELECT o.*, p.agency_id FROM tour_order o')) {
+      return [[{ ...order, agency_id: '9' }]];
+    }
+    if (sql.startsWith('SELECT refunded_at FROM payment_record')) {
+      return [payments.filter((row) => row.order_id === String(args[0]))];
     }
 
     // 库存
@@ -204,28 +228,47 @@ test('S1 payment: idempotent pay / refund state machine', async () => {
     assert.equal(refundPending.status, 409);
     assert.equal(refundPending.body.code, 20011);
 
-    // --- 状态机：已支付才能退款，且退款原因落库 ---
+    // --- 状态机：已支付才能「申请退款」，申请只是挂起（REFUNDING），不动钱也不回补名额 ---
     const payKey2 = randomUUID();
     const paid2 = await call('/orders/2/pay', 'POST', { channel: 'BALANCE' }, { key: payKey2 });
     assert.equal(paid2.status, 200);
     assert.equal(payments.length, 1);
 
     const refundKey = randomUUID();
-    const refunded = await call('/orders/2/refund', 'POST', { refund_reason: '行程有变，取消出行' }, { key: refundKey });
-    assert.equal(refunded.status, 200);
-    assert.equal(refunded.body.data.status, 'REFUNDED');
-    assert.equal(refunded.body.data.refund_reason, '行程有变，取消出行');
+    const applied = await call('/orders/2/refund', 'POST', { refund_reason: '行程有变，取消出行' }, { key: refundKey });
+    assert.equal(applied.status, 200);
+    assert.equal(applied.body.data.status, 'REFUNDING', '退款改成审批制后，申请只到 REFUNDING');
+    assert.equal(order.status, 'REFUNDING');
+    assert.equal(order.refund_prev_status, 'PAID', '要记住申请前的状态，驳回时按它回退');
+    assert.ok(order.refund_requested_at, '申请时间要落库，B/P 端列表按它排序');
+    assert.equal(payments[0].status, 'PAID', '申请阶段不得把流水标成已退款');
+    assert.equal(sold, 4, '名额要等审批通过才回补，避免申请中被别人订走');
+
+    // --- 申请幂等：换 key 再点一次 → 重放，不重复落申请 ---
+    const applyAgain = await call('/orders/2/refund', 'POST', { refund_reason: '重复点击' });
+    assert.equal(applyAgain.status, 200);
+    assert.equal(applyAgain.body.data.replayed, true, '已申请订单应命中重放');
+    assert.equal(order.status, 'REFUNDING');
+    assert.equal(payments.length, 1, '重复申请不得新增流水');
+
+    // --- B 端审批通过：REFUNDING → REFUNDED，回补名额，流水置 REFUNDED ---
+    const approved = await call('/admin/orders/2/refund/approve', 'POST', { remark: '同意退款' });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.data.status, 'REFUNDED');
+    assert.equal(order.status, 'REFUNDED');
     assert.equal(payments[0].status, 'REFUNDED');
     assert.equal(payments[0].refund_reason, '行程有变，取消出行');
-    // 订单 1 的名额仍是已售，订单 2 的名额被退款回补 → 净已售为 2
-    assert.equal(sold, 2, '退款应把该订单的已售名额回补');
+    assert.equal(sold, 2, '审批通过才把该订单的已售名额回补（订单 1 仍占 2 位）');
 
-    // --- 退款幂等：换 key 再退一次 ---
-    const refundAgain = await call('/orders/2/refund', 'POST', { refund_reason: '重复点击' });
-    assert.equal(refundAgain.status, 200);
-    assert.equal(refundAgain.body.data.replayed, true, '已退款订单应命中重放');
-    assert.equal(payments.length, 1, '重复退款不得新增流水');
+    // --- 审批幂等：已退款的订单再点通过 → 重放，不重复退款 ---
+    const approveAgain = await call('/admin/orders/2/refund/approve', 'POST', { remark: '重复点击' });
+    assert.equal(approveAgain.status, 200);
+    assert.equal(approveAgain.body.data.replayed, true, '已退款订单审批应命中重放');
     assert.equal(order.status, 'REFUNDED');
+    assert.equal(payments.length, 1, '重复审批不得新增流水');
+
+    // 注：没申请过退款的订单（PAID）直接审批会被 409 拒绝——这条由 orderState 单测
+    // decideRefundApprove 覆盖；本文件的假库把订单状态挂在同一个对象上，再断言会失真。
 
     // --- 状态机：已取消订单不能支付 ---
     order.id = '3'; order.status = 'CANCELLED'; order.is_stock_locked = 0; order.total_amount = '99.00';

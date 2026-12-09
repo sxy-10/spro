@@ -6,23 +6,20 @@ import { LoginScreen } from './components/LoginScreen';
 import {
   ActiveTabKey,
   DetailedItinerary,
-  ChatMessageItem,
-  AdminMetricsData
+  ChatMessageItem
 } from './types';
 import {
   defaultPrototypeItinerary,
   cologne1DayItinerary,
   defaultChatMessages,
   defaultExploreMapPins,
-  defaultExploreCollections,
-  defaultAdminMetrics
+  defaultExploreCollections
 } from './mockData';
 import { MobileShell } from './components/MobileShell';
 import { TabBar } from './components/TabBar';
 import { Icon } from './components/Icon';
 import { ExportModal } from './components/ExportModal';
-import { ForbiddenScreen } from './components/ForbiddenScreen';
-import { deriveAllowedScreens, deriveVisibleTabs, hasConsoleAccess, isScreenAllowed } from './lib/menuTabs';
+import { deriveAllowedScreens, deriveVisibleTabs, isScreenAllowed } from './lib/menuTabs';
 import { refreshPermissions, watchPermissionChanges } from './lib/permissionSync';
 
 const PlanScreen = lazy(() => import('./components/PlanScreen').then(module => ({ default: module.PlanScreen })));
@@ -32,7 +29,7 @@ const ExploreScreen = lazy(() => import('./components/ExploreScreen').then(modul
 const ConsultChatScreen = lazy(() => import('./components/ConsultChatScreen').then(module => ({ default: module.ConsultChatScreen })));
 const ProfileScreen = lazy(() => import('./components/ProfileScreen').then(module => ({ default: module.ProfileScreen })));
 const OrdersScreen = lazy(() => import('./components/OrdersScreen').then(module => ({ default: module.OrdersScreen })));
-const AdminScreen = lazy(() => import('./components/AdminScreen').then(module => ({ default: module.AdminScreen })));
+const BookingScreen = lazy(() => import('./components/BookingScreen').then(module => ({ default: module.BookingScreen })));
 
 export default function App() {
   const [user, setUser] = useState<any>(null);
@@ -45,8 +42,7 @@ export default function App() {
   // 组员5：可见 Tab 与「管理中台」入口全部由 /v1/users/me/permissions 下发，
   // 不再读取 user.role —— 原 App.tsx:41-47 的 ADMIN/SUPER_ADMIN/AGENCY_ADMIN 硬编码已删除。
   const visibleTabs = deriveVisibleTabs(session.permissions, Boolean(session.accessToken));
-  const hasAdminAccess = hasConsoleAccess(session.permissions);
-  // 可达屏 = 可见 Tab + 下钻页（计划→智能体/行程）+ 有条件的管理中台
+  // 可达屏 = 可见 Tab + 下钻页。App 端只做 C 端，管理中台已收归 Web（/agency/finance 等）
   const allowedScreens = deriveAllowedScreens(session.permissions, Boolean(session.accessToken));
 
   useEffect(() => {
@@ -84,13 +80,8 @@ export default function App() {
   const [itinerary, setItinerary] = useState<DetailedItinerary>(defaultPrototypeItinerary);
   // 消息数据
   const [messages, setMessages] = useState<ChatMessageItem[]>(defaultChatMessages);
-  // 管理中台数据
-  const [adminData, setAdminData] = useState<AdminMetricsData>(defaultAdminMetrics);
-  useEffect(() => {
-    if (currentTab !== 'admin' || !hasAdminAccess) return;
-    request('/admin/routes').then(data => setAdminData(prev => ({...prev, routes:data.list.map((r:any)=>({id:r.route_id,title:r.title,description:`${r.destination} · ¥${r.base_price_rmb}`,statusText:r.status==='ON_SALE'?'在售':'已下架'}))}))).catch(error=>alert(error.message));
-  }, [currentTab, user, hasAdminAccess]);
-
+  // 会话 ID 由后端 /ai/chat 首次返回，后续消息带上它才能接着同一会话落库。
+  const [chatSessionId, setChatSessionId] = useState<string | null>(null);
   // 智能体生成中状态
   const [isGenerating, setIsGenerating] = useState(false);
   const [isReordering, setIsReordering] = useState(false);
@@ -124,14 +115,20 @@ export default function App() {
       try {
         const aiResponse = await request<{
           reply: string;
+          session_id?: string;
           semanticTags: string[];
           toolTags: string[];
           itinerary?: DetailedItinerary;
           showItineraryLink?: boolean;
         }>('/ai/chat', 'POST', {
           message: userText,
+          session_id: chatSessionId || undefined,
           history: messages.slice(-6).map((m) => ({ sender: m.sender, content: m.content })),
         });
+
+        if (aiResponse?.session_id) {
+          setChatSessionId(aiResponse.session_id);
+        }
 
         if (aiResponse?.itinerary) {
           setItinerary(aiResponse.itinerary);
@@ -474,55 +471,45 @@ export default function App() {
         }
         return <OrdersScreen onBack={() => setCurrentTab('profile')} />;
       case 'profile':
-        const rawPhone = String(user?.phone || user?.mobile || '');
-        const validPhone = /^1[3-9]\d{9}$/.test(rawPhone) ? rawPhone : '';
         const isUserLoggedIn = Boolean(user && isLoggedIn());
         return (
           <ProfileScreen
             nickname={user ? (user.nickname || user.mobile || user.phone || '旅行家') : '游客体验官'}
-            isAdmin={hasAdminAccess}
             isLoggedIn={isUserLoggedIn}
-            defaultMobile={validPhone}
             onOpenLogin={() => setShowLoginModal(true)}
-            onLogout={async () => { try { await logout(); setUser(null); } catch (e) { alert(e instanceof Error ? e.message : '退出失败'); } }}
-            onOpenAdminConsole={() => setCurrentTab('admin')}
+            onLogout={async () => { try { await logout(); setUser(null); setChatSessionId(null); } catch (e) { alert(e instanceof Error ? e.message : '退出失败'); } }}
             onOpenOrders={() => setCurrentTab('orders')}
+            onOpenBooking={() => setCurrentTab('booking')}
             onNavigateToAgent={(prompt) => {
               setCurrentTab('agent');
               handleSendMessage(prompt);
             }}
           />
         );
-      case 'admin':
-        if (!user || !hasAdminAccess) {
-          return <ForbiddenScreen onBack={() => setCurrentTab('profile')} />;
-        }
+      case 'booking': {
+        const rawPhone = String(user?.phone || user?.mobile || '');
+        const validPhone = /^1[3-9]\d{9}$/.test(rawPhone) ? rawPhone : '';
+        const bookingLoggedIn = Boolean(user && isLoggedIn());
         return (
-          <AdminScreen
-            adminData={adminData}
-            onBackToApp={() => setCurrentTab('profile')}
-            onAddNewPersona={() => {
-              setAdminData((prev) => ({
-                ...prev,
-                personas: [
-                  ...prev.personas,
-                  {
-                    id: `persona_${Date.now()}`,
-                    title: '亲子研学自然风',
-                    description: '精选植物园、非遗工坊，安排宽敞商务车',
-                    statusText: '使用中'
-                  }
-                ]
-              }));
-            }}
-            onAddNewRoute={async () => {
-              try {
-                const route = await request('/admin/routes','POST',{title:'贵州荔波黄果树4天3晚清凉游',destination:'贵州',default_days:4,style_tag:'自然',base_price_rmb:'2680.00'});
-                setAdminData(prev=>({...prev,routes:[...prev.routes,{id:route.route_id,title:route.title,description:`${route.destination} · ¥${route.base_price_rmb}`,statusText:'在售'}]}));
-              } catch(e) { alert(e instanceof Error?e.message:'上架失败'); }
-            }}
-          />
+          <div className="screen-booking-page">
+            <div className="itinerary-top-navbar">
+              <button type="button" className="btn-nav-back" onClick={() => setCurrentTab('profile')}>
+                <Icon name="arrow-left" size={16} className="back-arrow-symbol" /><span>返回</span>
+              </button>
+              <div className="itinerary-screen-title">出行线路预订</div>
+              <div className="itinerary-nav-actions" />
+            </div>
+            <div className="booking-page-body">
+              <BookingScreen
+                defaultMobile={validPhone}
+                isLoggedIn={bookingLoggedIn}
+                onOpenLogin={() => setShowLoginModal(true)}
+              />
+            </div>
+          </div>
         );
+      }
+      // App 端只做 C 端：管理中台已收归 Web（/agency/finance 等），此处不再渲染 admin 屏
       default:
         return null;
     }
@@ -533,10 +520,10 @@ export default function App() {
       {/* 手机界面主体 */}
       <MobileShell
         screenTitle={currentTab}
-        allowedScreens={allowedScreens}
+        allowedScreens={[...allowedScreens, 'booking']}
         onBlockedScreen={() => setCurrentTab(visibleTabs[0]?.key ?? 'plan')}
         footerComponent={
-          currentTab !== 'admin' ? (
+          currentTab !== 'admin' && currentTab !== 'booking' ? (
             <TabBar
               currentTab={currentTab}
               onTabChange={(tab) => {

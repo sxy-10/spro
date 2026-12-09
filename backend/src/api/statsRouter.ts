@@ -71,7 +71,10 @@ interface LiveSnapshot {
   /** 最近 24 小时逐小时消息量（旧→新，24 桶，柱状图用） */
   hourly_messages: number[];
   /** 最新 5 条订单（跑马灯用） */
-  recent_orders: Array<{ order_no: string; title: string; amount: number; status: string; created_at: string }>;
+  recent_orders: Array<{ order_no: string; title: string; amount: number; status: string; created_at: string; order_source?: string }>;
+  /** 今日秒杀单量与秒杀 GMV（P 端大屏秒杀口径） */
+  seckill_orders_today: number;
+  seckill_gmv_today: number;
   /** Kafka 秒杀队列积压、死信数量与可用状态 */
   mq: { backlog: number | null; pending: number | null; dlq: number | null; kafka: 'ok' | 'unavailable' };
 }
@@ -109,6 +112,8 @@ async function collectSnapshot(): Promise<LiveSnapshot> {
   let todayMessages = 0;
   let recentOrders = 0;
   let gmvToday = 0;
+  let seckillOrdersToday = 0;
+  let seckillGmvToday = 0;
   let convPending = 0;
   let convServing = 0;
   let convToday = 0;
@@ -134,6 +139,11 @@ async function collectSnapshot(): Promise<LiveSnapshot> {
          (SELECT COALESCE(SUM(o.total_amount), 0)
             FROM tour_order o
            WHERE o.status IN ('PAID', 'COMPLETED') AND DATE(o.created_at) = UTC_DATE()) AS gmv_today,
+         (SELECT COUNT(*) FROM tour_order o
+           WHERE o.order_source='SECKILL' AND DATE(o.created_at)=UTC_DATE()) AS seckill_orders_today,
+         (SELECT COALESCE(SUM(o.total_amount), 0) FROM tour_order o
+           WHERE o.order_source='SECKILL' AND o.status IN ('PAID','CONFIRMED','COMPLETED')
+             AND DATE(o.created_at)=UTC_DATE()) AS seckill_gmv_today,
          (SELECT COUNT(*) FROM im_conversation c
            WHERE c.status = 'ACTIVE' AND c.assignee_id IS NULL) AS conv_pending,
          (SELECT COUNT(*) FROM im_conversation c
@@ -157,6 +167,8 @@ async function collectSnapshot(): Promise<LiveSnapshot> {
     todayMessages = Number(row.today_messages ?? 0);
     recentOrders = Number(row.recent_orders ?? 0);
     gmvToday = Number(row.gmv_today ?? 0);
+    seckillOrdersToday = Number(row.seckill_orders_today ?? 0);
+    seckillGmvToday = Number(row.seckill_gmv_today ?? 0);
     convPending = Number(row.conv_pending ?? 0);
     convServing = Number(row.conv_serving ?? 0);
     convToday = Number(row.conv_today ?? 0);
@@ -196,7 +208,7 @@ async function collectSnapshot(): Promise<LiveSnapshot> {
   try {
     const [orderRows] = await pool.query<RowDataPacket[]>(
       `SELECT o.order_no, COALESCE(p.title, '自由行定制') AS title,
-              o.total_amount, o.status, o.created_at
+              o.total_amount, o.status, o.order_source, o.created_at
          FROM tour_order o
          LEFT JOIN travel_product p ON p.id = o.product_id
         ORDER BY o.id DESC
@@ -207,6 +219,7 @@ async function collectSnapshot(): Promise<LiveSnapshot> {
       title: String(r.title),
       amount: Number(r.total_amount),
       status: String(r.status),
+      order_source: r.order_source ? String(r.order_source) : 'NORMAL',
       created_at: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at)
     }));
   } catch (error: any) {
@@ -250,6 +263,8 @@ async function collectSnapshot(): Promise<LiveSnapshot> {
     order_status: orderStatus,
     hourly_messages: hourlyMessages,
     recent_orders: recentOrderList,
+    seckill_orders_today: seckillOrdersToday,
+    seckill_gmv_today: seckillGmvToday,
     mq
   };
 }

@@ -83,7 +83,12 @@ export default function FinancePage() {
 
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
-          <Card><Statistic title="平台总 GMV" value={summary?.total_gmv ?? '0'} prefix="¥" /></Card>
+          <Card>
+            <Statistic title="平台总 GMV" value={summary?.total_gmv ?? '0'} prefix="¥" />
+            <Text type="secondary" style={{ fontSize: 'var(--ops-font-size-xs)' }}>
+              其中秒杀 ¥{summary?.seckill_gmv ?? '0'} / {summary?.seckill_order_count ?? 0} 单
+            </Text>
+          </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card>
@@ -110,7 +115,7 @@ export default function FinancePage() {
               valueStyle={{ color: 'var(--ops-color-danger)' }}
             />
             <Text type="secondary" style={{ fontSize: 'var(--ops-font-size-xs)' }}>
-              共 {summary?.refund_count ?? 0} 单
+              共 {summary?.refund_count ?? 0} 单；其中秒杀退款 ¥{summary?.seckill_refund_amount ?? '0'}
             </Text>
           </Card>
         </Col>

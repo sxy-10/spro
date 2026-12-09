@@ -6,6 +6,7 @@ import { app } from '../app.js';
 import { pool } from '../db/connection.js';
 import { hash, serialize } from './core.js';
 import { expireUnpaidOrders, settlePaidOrder } from './stock.js';
+import { getRedis, redisKey } from '../db/redis.js';
 
 test('v1 HTTP contract, ownership, signing, idempotency and order state', async () => {
   process.env.JWT_SECRET='test-secret-with-at-least-32-characters';
@@ -38,9 +39,9 @@ test('v1 HTTP contract, ownership, signing, idempotency and order state', async 
     if(sql.startsWith('INSERT INTO api_nonce')) { if(nonces.has(args[0])) throw Object.assign(new Error(),{code:'ER_DUP_ENTRY'}); nonces.add(args[0]);return [{}]; }
     if(sql.includes('SELECT id,base_price_rmb')) return [[{id:'7',base_price_rmb:'19.99'}]];
     if(sql.startsWith('SELECT id FROM travel_product')) return [[{id:'7'}]];
-    if(sql.includes('FROM route_stock')) return [args[1]==='2026-12-02'?[]:[{total_seats:total,available_seats:total-locked-sold}]];
+    if(sql.includes('FROM route_stock')) return [['2026-12-02','2026-12-21'].includes(args[1])?[]:[{total_seats:total,available_seats:total-locked-sold}]];
     if(sql.startsWith('UPDATE route_stock SET locked_seats=locked_seats+')) {
-      if(args[2]==='2026-12-02'||total-locked-sold<args[0]) return [{affectedRows:0}];
+      if(['2026-12-02','2026-12-21'].includes(args[2])||total-locked-sold<args[0]) return [{affectedRows:0}];
       locked+=args[0]; return [{affectedRows:1}];
     }
     if(sql.startsWith('UPDATE route_stock')) {
@@ -108,7 +109,7 @@ test('v1 HTTP contract, ownership, signing, idempotency and order state', async 
     assert.equal((await call('/routes/7/stock?travel_date=2026-02-30')).status,400);
     assert.equal((await call('/routes/7/stock')).status,400);
     assert.deepEqual((await call('/routes/7/stock?travel_date=2026-12-02')).body.data,{total_seats:0,available_seats:0,is_sellable:false});
-    const body={route_id:'7',travel_date:'2026-12-01',people_count:3,contact_mobile:'13800001234'};
+    const body={route_id:'7',travel_date:'2026-12-20',people_count:3,contact_mobile:'13800001234'};
     assert.equal((await call('/orders','POST',{...body,people_count:'3'})).status,400);
     assert.equal((await call('/orders','POST',body,{signature:'0'.repeat(64)})).status,403);
     failInsert=true;
@@ -126,7 +127,7 @@ test('v1 HTTP contract, ownership, signing, idempotency and order state', async 
     await call('/orders','POST',body,{nonce});
     assert.equal((await call('/orders','POST',body,{nonce})).status,409);
     assert.equal(locked,6);
-    const unavailable=await call('/orders','POST',{...body,travel_date:'2026-12-02'});
+    const unavailable=await call('/orders','POST',{...body,travel_date:'2026-12-21'});
     assert.equal(unavailable.status,409);assert.equal(unavailable.body.code,20010);assert.equal(unavailable.body.message,'该日期余位不足');
     const results=await Promise.all([call('/orders','POST',body),call('/orders','POST',body)]);
     assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);assert.equal(locked,9);assert.equal(orders,3);
@@ -147,6 +148,8 @@ test('v1 HTTP contract, ownership, signing, idempotency and order state', async 
     assert.ok(operationLogs.length > 0);
     assert.ok(!JSON.stringify(operationLogs).includes('13800001234'));
     assert.deepEqual(serialize({createdAt:new Date('2026-10-01T00:00:00Z'),basePriceRmb:19.99,isActive:1}),{created_at:'2026-10-01T00:00:00.000Z',base_price_rmb:'19.99',is_active:true});
+    // 热点线路可能被上一轮测试缓存；先删掉，确保这条断言真的走到 SQL 失败分支。
+    await getRedis()?.del(redisKey('routes:hot'));
     (pool as any).query=async()=>{throw new Error('SECRET SQL /internal/path');};
     const failure=await call('/routes');
     assert.equal(failure.status,500); assert.equal(failure.body.code,50000);
