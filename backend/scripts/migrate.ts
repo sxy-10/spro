@@ -74,6 +74,14 @@ const FILES = [
   '19_payment.sql',
   // S1：订单用户侧权限码（order:add / order:query），下单/查单/支付/退款的前置条件
   '20_order_user_permissions.sql',
+  // S1 补：退款审批（REFUNDING 中间态 + 审批人/时间/备注字段）
+  '21_refund_approval.sql',
+  // S1：秒杀活动字段 + 权限 + 三端口径（order_source / unit_price）
+  '22_seckill_activity.sql',
+  // S1：用户通知表（订单/支付/退款/秒杀事件统一入口）
+  '23_notification.sql',
+  // S1：智能体附件表（先上传、发送时回填 message_id）
+  '24_chat_attachment.sql',
 ];
 // 03_sample_queries.sql 为只读样例查询，不在迁移序列中
 

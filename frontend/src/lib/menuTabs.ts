@@ -58,20 +58,23 @@ export const ALL_TAB_KEYS: readonly FrontTabKey[] = [
  * 下钻页：不出现在底部导航，但由「计划」等业务入口进入（例如点创建计划 → 智能体页）。
  * Tab 可见性 ≠ 页面可达性，否则游客点「创建计划」会被守卫弹回首页，核心闭环走不通。
  */
-export const DRILLDOWN_SCREEN_KEYS: readonly FrontTabKey[] = ['agent', 'itinerary', 'explore', 'consult', 'orders'];
+export const DRILLDOWN_SCREEN_KEYS: readonly FrontTabKey[] = ['agent', 'itinerary', 'explore', 'consult', 'orders', 'booking'];
 
 /**
  * 管理类按钮权限码：命中才说明是 B 端 / 平台方视角。
- * 注意排除 08 脚本给游客的 order:booking:*、itinerary:plan:add、chat:*。
+ * 注意排除 08 脚本给游客的 order:booking:*、itinerary:plan:*、chat:*。
  * 与 usePermission / hasPermissionCode 完全同源（都是精确比对 buttons[].code）。
+ *
+ * S1 补：刻意**不再**收 itinerary:plan:query/update/delete/export ——
+ * 08 脚本把这几条也授给了 TOURIST，收进来会让游客看到「管理中台」入口点进去却是空壳后台。
+ * 行程计划（产出行程/导出）是 C 端核心动作，不是管理动作。
  */
 export const CONSOLE_BUTTON_CODES: readonly string[] = [
   'system:role:query', 'system:role:add', 'system:role:update', 'system:role:delete', 'system:role:export',
   'system:user:query', 'system:user:add', 'system:user:update', 'system:user:delete', 'system:user:export',
   'system:permission:query', 'system:permission:add', 'system:permission:update', 'system:permission:delete',
   'route:line:query', 'route:line:add', 'route:line:update', 'route:line:delete', 'route:line:export',
-  'order:manage:query', 'order:manage:update', 'order:manage:export',
-  'itinerary:plan:query', 'itinerary:plan:update', 'itinerary:plan:delete', 'itinerary:plan:export'
+  'order:manage:query', 'order:manage:update', 'order:manage:export'
 ];
 
 /** 平台方菜单（system 模块 / /admin 路径）本身也代表管理视角，即使按钮被临时摘掉 */
@@ -91,7 +94,8 @@ const FRONT_MENU_ALIASES: Record<FrontTabKey, readonly string[]> = {
   explore: ['/app/explore', 'app:explore', 'c:explore', 'tab:explore'],
   profile: ['/app/profile', 'app:profile', 'c:profile', 'tab:profile'],
   // S1：我的订单是「我的」下的下钻页，不占底部 5 个主 Tab
-  orders: ['/app/orders', 'app:orders', 'c:orders', 'tab:orders']
+  orders: ['/app/orders', 'app:orders', 'c:orders', 'tab:orders'],
+  booking: ['/app/booking', 'app:booking', 'c:booking', 'tab:booking']
 };
 
 const normalize = (value: string): string => value.trim().toLowerCase().replace(/\/+$/, '');
@@ -158,7 +162,8 @@ export const deriveVisibleTabs = (
 };
 
 /**
- * 可达屏白名单 = 可见 Tab + 下钻页 +（有管理权限时）admin。
+ * 可达屏白名单 = 可见 Tab + 下钻页。
+ * App 端只做 C 端（管理中台已收归 Web），因此不再放行 'admin' 屏。
  * 交给 MobileShell 做渲染层守卫，App 用它做越权回退。
  */
 export const deriveAllowedScreens = (
@@ -169,11 +174,10 @@ export const deriveAllowedScreens = (
     ...deriveVisibleTabs(permissions, isLoggedIn).map((tab) => tab.key),
     ...DRILLDOWN_SCREEN_KEYS
   ]);
-  if (hasConsoleAccess(permissions)) screens.add('admin');
   return [...screens] as ActiveTabKey[];
 };
 
-/** 当前屏是否可达（admin 由 hasConsoleAccess 单独把关） */
+/** 当前屏是否可达（admin 屏已移除，恒为 false） */
 export const isScreenAllowed = (
   permissions: AuthPermissions | null,
   isLoggedIn: boolean,

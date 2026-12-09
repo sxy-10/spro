@@ -20,10 +20,14 @@ import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
 import { getRedis, isRedisReady, redisKey } from '../db/redis.js';
 
-const stockKeyOf = (routeId: number | string, date: string) => `stock:${routeId}:${date}`;
+export const seckillStockKey = (routeId: number | string, date: string) => `stock:${routeId}:${date}`;
+export const seckillUserKey = (userId: number | string, routeId: number | string, date: string) =>
+  `seckill:user:${userId}:${routeId}:${date}`;
+
+const stockKeyOf = seckillStockKey;
 
 /** 活动日期 → key 的存活时间（秒）：活动结束后再留 1 天 */
-function ttlForDate(date: string): number {
+export function ttlForSeckillDate(date: string): number {
   const end = new Date(`${date}T23:59:59Z`).getTime();
   return Math.max(3600, Math.ceil((end - Date.now()) / 1000) + 86400);
 }
@@ -48,7 +52,7 @@ export async function warmUpStock(routeId: number | string, date: string): Promi
     console.log(JSON.stringify({ event: 'seckill.warmup.no_redis', routeId, date }));
     return false;
   }
-  const ttlSeconds = ttlForDate(date);
+  const ttlSeconds = ttlForSeckillDate(date);
   await redis.set(redisKey(stockKeyOf(routeId, date)), String(available), 'EX', ttlSeconds);
   console.log(JSON.stringify({ event: 'seckill.warmup.ok', routeId, date, available, ttlSeconds }));
   return true;
@@ -86,7 +90,7 @@ export async function warmUpMissingSeckillStock(): Promise<{ checked: number; wa
       redisKey(stockKeyOf(Number(row.route_id), date)),
       String(available),
       'EX',
-      ttlForDate(date),
+      ttlForSeckillDate(date),
       'NX'
     );
     if (created === 'OK') warmed += 1;
@@ -119,7 +123,7 @@ export async function reconcileSeckillStock(): Promise<{ checked: number; refres
     const dbAvailable = Math.max(0, Number(row.seckill_total_seats) - Number(row.seckill_sold_seats));
     const current = await redis.get(key);
     if (current !== null && Number(current) === dbAvailable) continue;
-    await redis.set(key, String(dbAvailable), 'EX', ttlForDate(dateStr));
+    await redis.set(key, String(dbAvailable), 'EX', ttlForSeckillDate(dateStr));
     refreshed += 1;
     console.log(JSON.stringify({
       event: 'seckill.reconcile.fix',
@@ -131,3 +135,4 @@ export async function reconcileSeckillStock(): Promise<{ checked: number; refres
   }
   return { checked: rows.length, refreshed };
 }
+

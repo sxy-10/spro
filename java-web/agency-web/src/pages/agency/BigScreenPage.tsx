@@ -245,7 +245,7 @@ export default function BigScreenPage() {
           </div>
         )}
 
-        <div className="bs-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+        <div className="bs-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
           <div className="bs-card">
             <div className="bs-label">在线人数（SSE 实时）</div>
             <div className="bs-value">
@@ -269,6 +269,16 @@ export default function BigScreenPage() {
               <span className="bs-number">{(live?.seckill_qps ?? 0).toFixed(2)}</span>
             </div>
             <div className="bs-foot">最近 10s 成交订单数 ÷ 10</div>
+          </div>
+          <div className="bs-card">
+            <div className="bs-label">秒杀今日（SSE 实时）</div>
+            <div className="bs-value">
+              <span className="bs-number">{(live?.seckill_orders_today ?? 0).toLocaleString('zh-CN')}</span>
+              <span className="bs-online-conn">单</span>
+            </div>
+            <div className="bs-foot">
+              GMV {amountText(String(live?.seckill_gmv_today ?? 0))} · order_source=SECKILL
+            </div>
           </div>
         </div>
 

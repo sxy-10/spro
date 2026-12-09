@@ -20,14 +20,20 @@ export const PAYABLE_STATUSES = ['PENDING'] as const;
 /** 已经付过款的状态：再次点支付时走幂等重放，不产生第二条流水 */
 export const PAID_STATUSES = ['PAID', 'CONFIRMED', 'COMPLETED'] as const;
 
-/** 可以发起退款的状态（付过款且尚未退款） */
+/** 可以发起退款申请的状态（付过款且尚未退款） */
 export const REFUNDABLE_STATUSES = ['PAID', 'CONFIRMED', 'COMPLETED'] as const;
 
 /** 已退款的终态：再次点退款走幂等重放 */
 export const REFUNDED_STATUS = 'REFUNDED';
 
+/** 退款审核中：C 端申请后落到这个状态，等商家（B 端）或平台（P 端）审批 */
+export const REFUNDING_STATUS = 'REFUNDING';
+
 export type PayDecision = 'PAY' | 'REPLAY' | 'REJECT';
 export type RefundDecision = 'REFUND' | 'REPLAY' | 'REJECT';
+export type RefundRequestDecision = 'REQUEST' | 'REPLAY' | 'REJECT';
+export type RefundReviewDecision = 'APPROVE' | 'REPLAY' | 'REJECT';
+export type RefundRejectDecision = 'REJECT_APPLY' | 'REPLAY' | 'REJECT';
 
 /**
  * 支付决策。
@@ -44,6 +50,39 @@ export function decidePay(status: string, expired = false): PayDecision {
 export function decideRefund(status: string): RefundDecision {
   if (status === REFUNDED_STATUS) return 'REPLAY';
   if ((REFUNDABLE_STATUSES as readonly string[]).includes(status)) return 'REFUND';
+  return 'REJECT';
+}
+
+/**
+ * C 端「申请退款」决策（S1 补：退款改审批制）。
+ *
+ *   已退款 / 审核中 → REPLAY：不重复写，直接把最后一次申请的原样返回（连点两次只有一条申请）；
+ *   付过款未退    → REQUEST：进入 REFUNDING；
+ *   其余          → REJECT：待支付/已取消没有可退的钱。
+ */
+export function decideRefundRequest(status: string): RefundRequestDecision {
+  if (status === REFUNDING_STATUS || status === REFUNDED_STATUS) return 'REPLAY';
+  if ((REFUNDABLE_STATUSES as readonly string[]).includes(status)) return 'REQUEST';
+  return 'REJECT';
+}
+
+/**
+ * B/P 端「审批通过」决策：只有 REFUNDING 能批；已退款 → 重放（避免审批人连点两次退两笔）；
+ * 其他状态一律拒绝，防止把没申请的单直接退掉。
+ */
+export function decideRefundApprove(status: string): RefundReviewDecision {
+  if (status === REFUNDED_STATUS) return 'REPLAY';
+  if (status === REFUNDING_STATUS) return 'APPROVE';
+  return 'REJECT';
+}
+
+/**
+ * B/P 端「驳回」决策：只有 REFUNDING 能驳；仍停留在可退状态说明压根没申请 → 重放（返回"没有待审申请"）；
+ * 已退款/已取消 → 拒绝。
+ */
+export function decideRefundReject(status: string): RefundRejectDecision {
+  if (status === REFUNDING_STATUS) return 'REJECT_APPLY';
+  if ((REFUNDABLE_STATUSES as readonly string[]).includes(status)) return 'REPLAY';
   return 'REJECT';
 }
 

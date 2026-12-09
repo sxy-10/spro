@@ -2,6 +2,7 @@
  * 秒杀与推荐事件写 Kafka；IM 离线通知继续使用 Redis Stream。
  */
 import { getRedis, redisKey } from '../db/redis.js';
+import { enqueueSeckill, isMemoryMq } from './memoryQueue.js';
 import {
   publishKafka,
   RECOMMENDATION_EVENTS_TOPIC,
@@ -16,10 +17,15 @@ export interface SeckillMessage {
   routeId: number;
   date: string;       // travel_date, YYYY-MM-DD
   people: number;
+  contactMobile?: string;
 }
 
 /** Kafka 不可用时抛出，调用方必须回补 Redis 预扣库存。 */
 export async function publishSeckill(msg: SeckillMessage): Promise<string> {
+  if (isMemoryMq()) {
+    enqueueSeckill(msg);
+    return msg.reqId;
+  }
   await publishKafka(SECKILL_TOPIC, [{
     key: msg.reqId,
     value: JSON.stringify(msg),
@@ -30,6 +36,7 @@ export async function publishSeckill(msg: SeckillMessage): Promise<string> {
 
 /** 把处理失败的消息放入 Kafka 死信 topic；失败会继续向上传递，避免提前提交 offset。 */
 export async function publishToDlq(msg: SeckillMessage, error: string, attempts = 0): Promise<void> {
+  if (isMemoryMq()) return;
   await publishKafka(SECKILL_DLT_TOPIC, [{
     key: msg.reqId,
     value: JSON.stringify({ ...msg, error: error.slice(0, 500), attempts, failedAt: new Date().toISOString() })
@@ -37,6 +44,7 @@ export async function publishToDlq(msg: SeckillMessage, error: string, attempts 
 }
 
 export async function publishSeckillRetry(msg: SeckillMessage, attempt: number, error: string): Promise<void> {
+  if (isMemoryMq()) return;
   await publishKafka(SECKILL_RETRY_TOPIC, [{
     key: msg.reqId,
     value: JSON.stringify(msg),

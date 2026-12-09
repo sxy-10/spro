@@ -622,6 +622,238 @@ body {
   letter-spacing: -0.5px;
 }
 
+/* S1 · C 端秒杀场次卡：真实价格/倒计时/剩余/限购 */
+.seckill-zone-card {
+  border: 1px solid #feb2b2;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #fff8f6 0%, #ffffff 65%);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.seckill-zone-card.empty {
+  align-items: center;
+  justify-content: center;
+  min-height: 68px;
+  color: #718096;
+  font-size: 12px;
+  text-align: center;
+}
+
+.seckill-zone-card.empty.error {
+  color: #c53030;
+}
+
+.seckill-zone-empty-tip {
+  color: #744210;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.seckill-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px dashed #fed7d7;
+  padding-top: 10px;
+}
+
+.seckill-session-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  color: #4a5568;
+  font-size: 12px;
+}
+
+.seckill-session-list-head span {
+  color: #a0aec0;
+  font-size: 11px;
+}
+
+.seckill-session-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.seckill-session-row.current {
+  border-color: #c53030;
+  background: #fff5f5;
+}
+
+.seckill-session-row:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.seckill-session-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.seckill-session-title {
+  color: #1a202c;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+
+.seckill-session-sub {
+  color: #718096;
+  font-size: 11px;
+}
+
+.seckill-session-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.seckill-session-price {
+  color: #c53030;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.seckill-session-stock {
+  color: #2f855a;
+  font-size: 11px;
+}
+
+.seckill-session-stock.sold_out,
+.seckill-session-stock.ended,
+.seckill-session-stock.disabled {
+  color: #a0aec0;
+}
+
+.seckill-session-stock.not_started {
+  color: #b7791f;
+}
+
+/* 本人在该场已用满限购：列表行同样灰掉，避免"还能抢"的误读 */
+.seckill-session-stock.used {
+  color: #a0aec0;
+}
+
+.seckill-session-row.is-used {
+  cursor: default;
+}
+
+.seckill-zone-retry {
+  margin-top: 6px;
+  border: 1px solid #feb2b2;
+  background: #fff;
+  color: #c53030;
+  border-radius: 8px;
+  padding: 3px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.seckill-zone-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.seckill-zone-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #9b2c2c;
+  font-size: 13px;
+}
+
+.seckill-zone-sub {
+  margin-top: 3px;
+  color: #a0aec0;
+  font-size: 11px;
+}
+
+.seckill-status-pill {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.seckill-status-pill.active { background: #c6f6d5; color: #22543d; }
+.seckill-status-pill.not_started { background: #bee3f8; color: #2a4365; }
+.seckill-status-pill.sold_out { background: #fed7d7; color: #822727; }
+.seckill-status-pill.ended,
+.seckill-status-pill.disabled { background: #e2e8f0; color: #4a5568; }
+
+.seckill-zone-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  border-top: 1px dashed #fed7d7;
+  border-bottom: 1px dashed #fed7d7;
+  padding: 8px 0;
+}
+
+.seckill-zone-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.metric-label {
+  font-size: 10px;
+  color: #a0aec0;
+}
+
+.metric-value {
+  font-size: 15px;
+  font-weight: 800;
+  color: #2d3748;
+  white-space: nowrap;
+}
+
+.metric-value.price { color: #c53030; }
+.metric-value small { font-size: 10px; font-weight: 500; color: #a0aec0; }
+.metric-strike { font-size: 10px; color: #a0aec0; text-decoration: line-through; }
+
+.seckill-zone-warn {
+  background: #fffaf0;
+  border: 1px solid #fbd38d;
+  color: #975a16;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+.seckill-zone-foot {
+  margin: 0;
+  color: #a0aec0;
+  font-size: 10.5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* 秒杀专用核心动作按钮 */
 .seckill-action-button {
   width: 100%;
@@ -4234,6 +4466,7 @@ input:checked + .toggle-slider:before {
 .order-status-badge.confirmed { background: #e8f1ff; color: #2b5ea8; }
 .order-status-badge.completed { background: #eef4ef; color: #3c6b4b; }
 .order-status-badge.refunded { background: #fdecec; color: #b03a3a; }
+.order-status-badge.refunding { background: #fff6e0; color: #9a6b12; }
 .order-status-badge.canceled { background: #f1f3f2; color: #7d8a81; }
 
 .order-card-meta {
@@ -4249,6 +4482,55 @@ input:checked + .toggle-slider:before {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* 待支付倒计时：正常暖橙色，最后 5 分钟转红，归零后灰红提示取消中 */
+.order-countdown {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #fff6e8;
+  color: #a85f13;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.order-countdown strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3px;
+}
+
+.order-countdown-note {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: #9b7b52;
+}
+
+.order-countdown.urgent {
+  background: #fdecec;
+  color: #b03a3a;
+}
+
+.order-countdown.urgent .order-countdown-note {
+  color: #a06b6b;
+}
+
+.order-countdown.expired {
+  background: #f1f3f2;
+  color: #6f7d74;
+}
+
+.order-countdown.detail {
+  margin: 10px 0 4px;
+  padding: 8px 12px;
 }
 
 .order-card-bottom {
@@ -4638,3 +4920,669 @@ input:checked + .toggle-slider:before {
 
 .btn-modal-copy.ghost:hover { background: var(--theme-soft-green); color: var(--theme-brand-green); }
 .btn-modal-copy:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* ==========================================================================
+   S1 补：财务与支付对账（B 端 / P 端只读）
+   挂在管理中台 AdminScreen 的「财务与支付对账」区块里，移动端宽度下用
+   横向可滚动表格，避免在 551px 里把六列压成不可读。
+   ========================================================================== */
+.finance-section { margin-top: 12px; }
+
+.finance-header-actions { display: flex; align-items: center; gap: 8px; }
+
+.finance-updated { font-size: 11px; color: var(--theme-text-muted); }
+
+.finance-error {
+  margin: 8px 0 4px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff5f5;
+  border: 1px solid #f3d2d2;
+  color: #b23b3b;
+  font-size: 12px;
+}
+
+.finance-block { margin-top: 12px; }
+
+.finance-block-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--theme-text-primary);
+  margin-bottom: 8px;
+}
+
+.finance-block-hint { font-size: 11px; font-weight: 400; color: var(--theme-text-muted); }
+
+.finance-block-subtitle {
+  font-size: 12px;
+  color: var(--theme-text-secondary);
+  margin: 12px 0 6px;
+}
+
+.finance-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.finance-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--theme-soft-green);
+  border: 1px solid var(--theme-border-green);
+  border-radius: 10px;
+}
+
+.finance-kpi-card--warn { background: #fdf6f2; border-color: #f0d9c9; }
+
+.finance-kpi-value { font-size: 16px; font-weight: 700; color: var(--theme-brand-green); }
+
+.finance-kpi-card--warn .finance-kpi-value { color: #b4622f; }
+
+.finance-kpi-label { font-size: 11px; color: var(--theme-text-secondary); line-height: 1.4; }
+
+.finance-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--theme-border-color);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.finance-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 520px; }
+
+.finance-table th,
+.finance-table td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--theme-border-color);
+}
+
+.finance-table th {
+  background: #fafcfb;
+  color: var(--theme-text-secondary);
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.finance-table tbody tr:last-child td { border-bottom: none; }
+
+.finance-cell-main { font-size: 12px; color: var(--theme-text-primary); }
+
+.finance-cell-sub { font-size: 10px; color: var(--theme-text-muted); margin-top: 2px; }
+
+.finance-cell-sub--warn { color: #b4622f; }
+
+.finance-cell-trade { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--theme-text-secondary); }
+
+.finance-cell-amount { font-weight: 600; color: var(--theme-brand-green); }
+
+.finance-cell-amount--warn { color: #b4622f; }
+
+.finance-table-foot { padding: 6px 10px; font-size: 10px; color: var(--theme-text-muted); background: #fafcfb; }
+.finance-review-actions { display: flex; gap: 6px; }
+.finance-reject-btn { color: #b03a3a; border-color: #f0cfcf; }
+.finance-reject-btn:hover { background: #fdecec; }
+
+.finance-empty {
+  padding: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--theme-text-muted);
+  border: 1px dashed var(--theme-border-color);
+  border-radius: 10px;
+}
+
+/* ===== 管理舱：线路/秒杀表单 ===== */
+.admin-inline-form {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #f8fafc;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #4a5568;
+}
+
+.admin-form-grid input,
+.admin-form-grid select {
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid #cbd5e0;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+  color: #1a202c;
+}
+
+.admin-form-grid input:focus,
+.admin-form-grid select:focus {
+  outline: none;
+  border-color: #3182ce;
+}
+
+.admin-form-wide {
+  grid-column: span 3;
+}
+
+.admin-form-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.admin-inline-message {
+  font-size: 12px;
+  color: #4a5568;
+  padding: 6px 2px 10px;
+}
+
+.admin-route-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.admin-mini-btn {
+  border: 1px solid #cbd5e0;
+  background: #fff;
+  color: #2d3748;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.admin-mini-btn.danger {
+  border-color: #feb2b2;
+  color: #c53030;
+}
+
+.admin-mini-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.admin-entity-card .btn-status-pill-outline.on-sale {
+  color: #2f855a;
+  border-color: #9ae6b4;
+  background: #f0fff4;
+}
+
+.admin-session-status {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  color: #718096;
+  background: #edf2f7;
+}
+
+.admin-session-status.active { color: #c53030; background: #fff5f5; }
+.admin-session-status.not_started { color: #b7791f; background: #fffaf0; }
+.admin-session-status.sold_out { color: #2d3748; background: #e2e8f0; }
+
+@media (max-width: 720px) {
+  .admin-form-grid { grid-template-columns: 1fr; }
+  .admin-form-wide { grid-column: span 1; }
+}
+
+/* ===== 我的页：预订入口按钮 + 预订表单美化 ===== */
+.booking-launch-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  border: 1px solid #d9e8dd;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.9), transparent 34%),
+    linear-gradient(135deg, #f3fbf5 0%, #ffffff 55%, #fff8ef 100%);
+  box-shadow: 0 6px 18px rgba(37, 88, 44, 0.06);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.booking-launch-card:hover {
+  transform: translateY(-1px);
+  border-color: #bfe0c8;
+  box-shadow: 0 9px 22px rgba(37, 88, 44, 0.1);
+}
+
+.booking-launch-card:active {
+  transform: scale(0.995);
+}
+
+.booking-launch-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #2f7d46, #58a66c);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(47, 125, 70, 0.22);
+}
+
+.booking-launch-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.booking-launch-copy strong {
+  font-size: 14.5px;
+  color: #18311f;
+  font-weight: 700;
+}
+
+.booking-launch-copy small {
+  font-size: 11.5px;
+  color: #73867a;
+  line-height: 1.35;
+}
+
+.booking-launch-cta {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2f7d46;
+  background: #edf7ef;
+  border: 1px solid #cfe7d5;
+  border-radius: 999px;
+  padding: 5px 10px;
+}
+
+.booking-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.booking-collapse-btn {
+  border: 1px solid #dbe6dd;
+  background: #fff;
+  color: #617566;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.booking-collapse-btn:hover {
+  border-color: #bfe0c8;
+  color: #2f7d46;
+}
+
+.booking-select-shell {
+  position: relative;
+  width: 100%;
+}
+
+.booking-select-shell .booking-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  height: 44px;
+  padding: 0 40px 0 13px;
+  border: 1.5px solid #d8e3da;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, #ffffff 0%, #fbfdfb 100%);
+  font-size: 13px;
+  font-weight: 500;
+  color: #223326;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 2px rgba(26, 42, 31, 0.04);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.booking-select-shell .booking-select:hover {
+  border-color: #b9d7c1;
+}
+
+.booking-select-shell .booking-select:focus {
+  border-color: #2f7d46;
+  box-shadow: 0 0 0 3px rgba(47, 125, 70, 0.13);
+}
+
+.booking-select-caret {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: #edf7ef;
+  color: #2f7d46;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.booking-input {
+  height: 42px;
+  border: 1.5px solid #d8e3da;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.booking-input:focus {
+  border-color: #2f7d46;
+  box-shadow: 0 0 0 3px rgba(47, 125, 70, 0.12);
+}
+
+.seckill-search-panel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px;
+  border: 1px solid #f6d5c8;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #fff8f4 0%, #fffdfb 100%);
+}
+
+.seckill-search-field {
+  position: relative;
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.seckill-search-field.date {
+  flex: 0 1 148px;
+}
+
+.seckill-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: #b45a43;
+  display: inline-flex;
+  pointer-events: none;
+}
+
+.seckill-search-input {
+  width: 100%;
+  height: 38px;
+  border: 1px solid #f0cfc3;
+  border-radius: 10px;
+  background: #fff;
+  padding: 0 10px 0 32px;
+  font-size: 12px;
+  color: #3b2a24;
+  outline: none;
+}
+
+.seckill-search-input:focus {
+  border-color: #d97b5e;
+  box-shadow: 0 0 0 3px rgba(217, 123, 94, 0.13);
+}
+
+.seckill-search-clear {
+  flex-shrink: 0;
+  border: 1px solid #f0cfc3;
+  background: #fff;
+  color: #b45a43;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.seckill-search-clear:hover {
+  background: #fff3ee;
+}
+
+.booking-label-hint {
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .booking-launch-cta { display: none; }
+  .booking-row-2col { grid-template-columns: 1fr; }
+  .seckill-search-field.date { flex-basis: 100%; }
+}
+
+.screen-booking-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background: #ffffff;
+}
+
+.booking-page-body {
+  padding: 12px 18px 28px;
+}
+
+.booking-page-body .profile-booking-card {
+  border: 1px solid #e3ece5;
+  box-shadow: 0 8px 24px rgba(37, 88, 44, 0.06);
+}
+
+/* ===== 自定义线路下拉 ===== */
+.booking-dd {
+  position: relative;
+  width: 100%;
+  z-index: 3;
+}
+
+.booking-dd-trigger {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px 8px 13px;
+  border: 1.5px solid #d8e3da;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfdfb 100%);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(26, 42, 31, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.booking-dd-trigger:hover {
+  border-color: #b9d7c1;
+}
+
+.booking-dd.open .booking-dd-trigger,
+.booking-dd-trigger:focus-visible {
+  outline: none;
+  border-color: #2f7d46;
+  box-shadow: 0 0 0 3px rgba(47, 125, 70, 0.13);
+}
+
+.booking-dd-value {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.booking-dd-value strong {
+  font-size: 13px;
+  color: #1c3022;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.booking-dd-value small {
+  font-size: 11px;
+  color: #7c8f81;
+}
+
+.booking-dd-placeholder {
+  color: #8a9a8f;
+  font-size: 13px;
+}
+
+.booking-dd-chevron {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: #edf7ef;
+  color: #2f7d46;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s ease;
+}
+
+.booking-dd.open .booking-dd-chevron {
+  transform: rotate(180deg);
+}
+
+.booking-dd-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  border: 1px solid #dbe8de;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 14px 36px rgba(20, 44, 27, 0.16);
+  padding: 8px;
+  overflow: hidden;
+}
+
+.booking-dd-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  height: 34px;
+  border: 1px solid #e2ece5;
+  border-radius: 9px;
+  background: #f8fbf8;
+  color: #6b8072;
+  margin-bottom: 6px;
+}
+
+.booking-dd-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 12px;
+  color: #1c3022;
+}
+
+.booking-dd-list {
+  max-height: 230px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.booking-dd-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.booking-dd-option:hover {
+  background: #f5faf6;
+}
+
+.booking-dd-option.active {
+  background: #eef8f0;
+  border-color: #cfe7d5;
+}
+
+.booking-dd-option-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.booking-dd-option-title {
+  font-size: 12.5px;
+  color: #1c3022;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.booking-dd-option-meta {
+  font-size: 10.5px;
+  color: #809185;
+}
+
+.booking-dd-option-price {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #2f7d46;
+}
+
+.booking-dd-option-price small {
+  font-weight: 400;
+  color: #8a9a8f;
+  font-size: 10px;
+}
+
+.booking-dd-check {
+  flex-shrink: 0;
+  color: #2f7d46;
+  display: inline-flex;
+}
+
+.booking-dd-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: #8a9a8f;
+}

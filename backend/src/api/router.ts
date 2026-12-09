@@ -1,15 +1,15 @@
-import { Router } from 'express';
+import { Router, type Request, type Response, type NextFunction } from 'express';
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import svgCaptcha from 'svg-captcha';
 import { z } from 'zod';
-import { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
 import { TravelPlannerAgent } from '../agent/planner.js';
 import { generateUlid, saveExportRecord } from '../db/repository.js';
-import { travelDate, lockSeats, releaseSeats, restoreSoldSeats } from './stock.js';
-import { decidePay, decideRefund, normalizeAmount, PAID_STATUS, REFUND_STATUS } from './orderState.js';
+import { travelDate, lockSeats, releaseSeats, cancelPendingOrder, releaseSeckillCache, expireUnpaidOrders } from './stock.js';
+import { decidePay, decideRefundRequest, normalizeAmount, PAID_STATUS, REFUNDING_STATUS, REFUND_STATUS } from './orderState.js';
 import { buildExportContent } from '../archive_routes/exportFormatter.js';
 import type { TravelPlanItinerary } from '../models/types.js';
 import { ApiError, id, mobile, utc, money, reply, run, page, list, write, secret, maskMobile, rateLimit, serialize } from './core.js';
@@ -17,6 +17,8 @@ import { authenticateJwt } from '../auth/passport.js';
 import { requirePermission } from '../auth/rbac.js';
 import { rbac } from './rbacRouter.js';
 import { agencyExt } from './agencyExtRouter.js';
+import { seckillAdminRouter } from './seckillAdminRouter.js';
+import { notifyUserQuietly } from './notifications.js';
 import { platform } from './platformRouter.js';
 import { chatRouter } from './chatRouter.js';
 import { aiAgentRouter } from './aiAgentRouter.js';
@@ -30,6 +32,15 @@ import { getHotRoutes, getHotSpots } from '../db/warmup.js';
 import { enqueueSearchSync, routeRowToPayload } from '../search/outbox.js';
 
 export const api = Router();
+
+/** C 端公开接口的可选登录：有合法 token 就挂上用户，没有 / 过期就按游客继续。 */
+const optionalAuth = (req: Request, res: Response, next: NextFunction): void => {
+  if (!bearerToken(req.headers.authorization)) {
+    next();
+    return;
+  }
+  authenticateJwt(req, res, () => next());
+};
 const planner = new TravelPlannerAgent();
 const credentials = z.object({ mobile, password: z.string().min(8).max(72) }).strict();
 const userFields = 'id AS user_id,nickname,phone,avatar_url,role,default_departure_city,created_at';
@@ -37,8 +48,15 @@ const routeFields = 'id,id AS route_id,product_no,title,destination,default_days
 // 搜索文档口径：与 syncService.rebuild 的 SELECT 字段保持一致（routeFields 少 agency_id/description）
 const SEARCH_PAYLOAD_FIELDS = 'SELECT id,product_no,title,destination,description,style_tag,base_price_rmb,status,agency_id FROM travel_product WHERE id=?'
 const planFields = 'id,itinerary_no AS plan_id,title,status,version,days_count,start_date,end_date,total_budget_rmb,is_estimated,created_at';
-const orderFields = `id,id AS order_id,product_id AS route_id,travel_date,traveler_count AS people_count,total_amount AS amount,
-  CASE status WHEN 'PENDING' THEN 'CREATED' WHEN 'CANCELLED' THEN 'CANCELED' ELSE status END AS status,created_at`;
+const orderFields = `id,id AS order_id,product_id AS route_id,DATE_FORMAT(travel_date,'%Y-%m-%d') AS travel_date,traveler_count AS people_count,total_amount AS amount,
+  CASE status WHEN 'PENDING' THEN 'CREATED' WHEN 'CANCELLED' THEN 'CANCELED' ELSE status END AS status,created_at,
+  CASE WHEN status='PENDING' AND expires_at IS NOT NULL
+       THEN DATE_FORMAT(expires_at,'%Y-%m-%dT%H:%i:%s.000Z') END AS payment_deadline,
+  CASE WHEN status='PENDING' AND expires_at IS NOT NULL
+       THEN GREATEST(0,TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),expires_at)) ELSE 0 END AS remaining_seconds`;
+
+/** 中国时区（UTC+8，无夏令时）的今天，用于下单时拒绝过去日期。 */
+const todayCst = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const text = (max: number) => z.string().trim().min(1).max(max);
 
 /* ------------------------------------------------------------------ *
@@ -276,14 +294,25 @@ api.post('/auth/login/account', run(async (req, res) => {
 }));
 
 
-api.get('/routes', run(async (req, res) => {
-  const p = page(req.query, ['created_at','base_price_rmb','default_days'], { destination: text(100).optional() });
-  if (!p.destination && p.page === 1 && p.size === 20 && p.sort === '-created_at') {
+api.get('/routes', optionalAuth, run(async (req, res) => {
+  const p = page(req.query, ['created_at','base_price_rmb','default_days'], {
+    destination: text(100).optional(),
+    // mine=1：旅行社管理员在 C 端只看到本社线路；游客/无社用户仍看全平台。
+    mine: z.enum(['1']).optional()
+  });
+  const superAdmin = Array.isArray(res.locals.user?.roles) && res.locals.user.roles.includes('SUPER_ADMIN');
+  const scopedAgencyId = p.mine === '1' && res.locals.user?.agency_id != null && !superAdmin
+    ? Number(res.locals.user.agency_id)
+    : null;
+  if (!p.destination && p.page === 1 && p.size === 20 && p.sort === '-created_at' && scopedAgencyId == null) {
     reply(res, await getHotRoutes());
     return;
   }
-  const where = `FROM travel_product WHERE status='ON_SALE'${p.destination ? ' AND destination=?' : ''}`;
-  reply(res, await list(pool, `SELECT ${routeFields} ${where}`, `SELECT COUNT(*) total ${where}`, p.destination ? [p.destination] : [], p));
+  let where = `FROM travel_product WHERE status='ON_SALE'`;
+  const params: unknown[] = [];
+  if (p.destination) { where += ' AND destination=?'; params.push(p.destination); }
+  if (scopedAgencyId != null) { where += ' AND agency_id=?'; params.push(scopedAgencyId); }
+  reply(res, await list(pool, `SELECT ${routeFields} ${where}`, `SELECT COUNT(*) total ${where}`, params, p));
 }));
 api.get('/routes/:id', run(async (req, res) => {
   const [rows] = await pool.query<RowDataPacket[]>(`SELECT ${routeFields},description FROM travel_product WHERE id=? AND status='ON_SALE'`, [id.parse(req.params.id)]);
@@ -298,7 +327,30 @@ api.get('/routes/:id/stock', run(async (req, res) => {
   if(!routes.length) throw new ApiError(404,20016,'线路不存在或已下架');
   const [rows]=await pool.query<RowDataPacket[]>(`SELECT total_seats,total_seats-locked_seats-sold_seats AS available_seats
     FROM route_stock WHERE route_id=? AND travel_date=?`,[routeId,query.travel_date]);
-  const stock=rows[0] ?? {total_seats:0,available_seats:0};
+  let stockRows = rows;
+  // 新上架线路还没录库存时，按 50 席/日自动建一条，避免用户选任何日期都显示“已售罄”。
+  // 只开放今天起 30 天内，超出窗口不无限兜底，保持和“新线路默认 30 天库存”一致。
+  if (!stockRows.length) {
+    const maxDate = new Date();
+    maxDate.setDate(maxDate.getDate() + 30);
+    const today = new Date().toISOString().slice(0, 10);
+    const lastDate = maxDate.toISOString().slice(0, 10);
+    if (query.travel_date >= today && query.travel_date <= lastDate) {
+      await pool.query(
+        `INSERT INTO route_stock (route_id, travel_date, total_seats, locked_seats, sold_seats, version)
+         VALUES (?, ?, 50, 0, 0, 0)
+         ON DUPLICATE KEY UPDATE route_id = route_id`,
+        [routeId, query.travel_date]
+      );
+      const [created] = await pool.query<RowDataPacket[]>(
+        `SELECT total_seats,total_seats-locked_seats-sold_seats AS available_seats
+           FROM route_stock WHERE route_id=? AND travel_date=?`,
+        [routeId, query.travel_date]
+      );
+      stockRows = created;
+    }
+  }
+  const stock=stockRows[0] ?? {total_seats:0,available_seats:0};
   reply(res,{...stock,is_sellable:stock.available_seats>0});
 }));
 api.get('/spots', run(async (req, res) => {
@@ -370,6 +422,8 @@ api.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); rateLi
 api.use('/chat', chatRouter);
 // RBAC 管理接口（角色/权限/当前用户），见 api/rbacRouter.ts
 api.use(rbac);
+// S1：B 端秒杀活动管理（必须在 authenticateJwt 之后，requireAction 依赖 req.user）
+api.use(seckillAdminRouter);
 // Web 端（B 端旅行社 + 平台方）扩展接口，见 agencyExtRouter.ts / platformRouter.ts
 api.use(agencyExt);
 api.use(platform);
@@ -472,9 +526,12 @@ api.delete('/plans/:id', requirePermission('itinerary:plan:delete'), run(async(r
   await pool.query('UPDATE itinerary SET is_deleted=1 WHERE itinerary_no=? AND user_id=?',[req.params.id,res.locals.user.id]);
   res.status(204).end();
 }));
-api.post('/orders', requirePermission('order:add'), run(async(req,res)=>{
+// 下单同样是 C 端个人动作（写入时订单归属 res.locals.user.id），不再要求 order:add 权限码，
+// 否则没有该码的管理员账号连自己买票都会 403。
+api.post('/orders', run(async(req,res)=>{
   const body=z.object({route_id:id,travel_date:travelDate,people_count:z.number().int().min(1).max(100),contact_mobile:mobile}).strict().parse(req.body);
   await write(req,res,async conn=>{
+    if(body.travel_date < todayCst()) throw new ApiError(400,10002,'出行日期不能早于今天');
     const [routes]=await conn.query<RowDataPacket[]>('SELECT id,base_price_rmb FROM travel_product WHERE id=? AND status=\'ON_SALE\' FOR UPDATE',[body.route_id]);
     if(!routes.length) throw new ApiError(404,20016,'线路不存在或已下架');
     const cents=BigInt(String(routes[0].base_price_rmb).replace('.',''))*BigInt(body.people_count);
@@ -483,31 +540,59 @@ api.post('/orders', requirePermission('order:add'), run(async(req,res)=>{
     const orderNo=generateUlid();
     // MySQL DECIMAL arithmetic retains cents exactly.
     await conn.query(`INSERT INTO tour_order(order_no,user_id,product_id,traveler_count,total_amount,contact_phone,travel_date,is_stock_locked,expires_at) VALUES (?,?,?,?,CAST(? AS DECIMAL(12,2))*?,?,?,1,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 15 MINUTE))`,[orderNo,res.locals.user.id,body.route_id,body.people_count,routes[0].base_price_rmb,body.people_count,body.contact_mobile,body.travel_date]);
+    await notifyUserQuietly({
+      userId: Number(res.locals.user.id),
+      category: 'ORDER',
+      title: '订单创建成功',
+      content: `订单 ${orderNo} 已创建，请于 15 分钟内完成支付，逾期名额将自动释放。`,
+      bizNo: orderNo,
+      eventKey: `order:${orderNo}:created`
+    }, conn);
     const [rows]=await conn.query<RowDataPacket[]>(`SELECT ${orderFields} FROM tour_order WHERE order_no=?`,[orderNo]);
     return {data:rows[0],status:201};
   });
 }));
-api.get('/orders', requirePermission('order:query'), run(async(req,res)=>{
-  const p=page(req.query,['created_at','total_amount'],{status:z.enum(['CREATED','PAID','CANCELED','COMPLETED','REFUNDED']).optional()});
-  const status=({CREATED:'PENDING',CANCELED:'CANCELLED'} as Record<string,string>)[p.status]??p.status;
-  const where=`FROM tour_order WHERE user_id=?${status?' AND status=?':''}`;
-  reply(res,await list(pool,`SELECT ${orderFields} ${where}`,`SELECT COUNT(*) total ${where}`,[res.locals.user.id,...(status?[status]:[])],p));
+// C 端「我的订单」是个人域：订单按 user_id 隔离查询，不需要 RBAC 权限码。
+// 原来这里挂了 order:query，导致旅行社管理员（AGENCY_ADMIN）这类没有该权限码的账号
+// 打开 App 的「我的订单」直接被 403「权限不足」——自己的订单自己看不到，不合理。
+api.get('/orders', run(async(req,res)=>{
+  // 用户打开待付款列表时先把已超时订单收口，倒计时归零后不会继续挂在“待支付”。
+  await expireUnpaidOrders();
+  const p=page(req.query,['created_at','total_amount'],{status:z.enum(['CREATED','PAID','REFUNDING','CANCELED','COMPLETED','REFUNDED']).optional()});
+  const today=todayCst();
+  let where='FROM tour_order WHERE user_id=?';
+  const whereParams: unknown[]=[res.locals.user.id];
+  if(p.status==='PAID'){
+    // 已支付/已确认且还没到出行日（未填日期的历史单也留在待出行）→ 待出行
+    where+=` AND status IN ('PAID','CONFIRMED') AND (travel_date IS NULL OR travel_date>=?)`; whereParams.push(today);
+  }else if(p.status==='COMPLETED'){
+    // 已出行（出行日期已过）与状态本来就是 COMPLETED 的订单都归入已完成
+    where+=` AND (status='COMPLETED' OR (status IN ('PAID','CONFIRMED') AND travel_date IS NOT NULL AND travel_date<?))`; whereParams.push(today);
+  }else{
+    const status=({CREATED:'PENDING',CANCELED:'CANCELLED'} as Record<string,string>)[p.status as string]??p.status;
+    if(status){ where+=' AND status=?'; whereParams.push(status); }
+  }
+  reply(res,await list(pool,`SELECT ${orderFields} ${where}`,`SELECT COUNT(*) total ${where}`,whereParams,p));
 }));
-api.get('/orders/:id', requirePermission('order:query'), run(async(req,res)=>{
-  const [rows]=await pool.query<RowDataPacket[]>(`SELECT ${orderFields},contact_phone,paid_at,cancelled_at,refunded_at,refund_reason FROM tour_order WHERE id=? AND user_id=?`,[id.parse(req.params.id),res.locals.user.id]);
+api.get('/orders/:id', run(async(req,res)=>{
+  await expireUnpaidOrders();
+  const [rows]=await pool.query<RowDataPacket[]>(`SELECT ${orderFields},contact_phone,paid_at,cancelled_at,refunded_at,refund_reason,refund_requested_at,refund_prev_status,refund_reviewed_by,refund_reviewed_at,refund_review_remark FROM tour_order WHERE id=? AND user_id=?`,[id.parse(req.params.id),res.locals.user.id]);
   if(!rows.length) throw new ApiError(404,20016,'订单不存在');
   const {contact_phone,...order}=rows[0]; reply(res,{...order,contact_mobile:maskMobile(contact_phone)});
 }));
 api.post('/orders/:id/cancel',run(async(req,res)=>{
   const orderId=id.parse(req.params.id); z.object({}).strict().parse(req.body);
+  let cancelledOrder: RowDataPacket | undefined;
   await write(req,res,async conn=>{
     const [rows]=await conn.query<RowDataPacket[]>('SELECT * FROM tour_order WHERE id=? AND user_id=? FOR UPDATE',[orderId,res.locals.user.id]);
     if(!rows.length) throw new ApiError(404,20016,'订单不存在');
     if(rows[0].status!=='PENDING') throw new ApiError(409,20011,'订单当前状态不允许取消');
-    await releaseSeats(conn,rows[0]);
-    await conn.query(`UPDATE tour_order SET status='CANCELLED',cancelled_at=UTC_TIMESTAMP(),is_stock_locked=0 WHERE id=?`,[orderId]);
+    cancelledOrder=rows[0];
+    await cancelPendingOrder(conn,rows[0]);
     return {data:{order_id:orderId,status:'CANCELED'}};
   });
+  // 事务提交后再回补 Redis，避免回补成功但 DB 回滚导致库存虚增。
+  if(cancelledOrder) await releaseSeckillCache(cancelledOrder);
 }));
 
 /* ------------------------------------------------------------------ *
@@ -524,7 +609,7 @@ api.post('/orders/:id/cancel',run(async(req,res)=>{
  * ------------------------------------------------------------------ */
 const paymentChannels = ['WECHAT', 'ALIPAY', 'BALANCE'] as const;
 
-api.post('/orders/:id/pay', requirePermission('order:query'), run(async(req,res)=>{
+api.post('/orders/:id/pay', run(async(req,res)=>{
   const orderId=id.parse(req.params.id);
   const body=z.object({channel:z.enum(paymentChannels).default('WECHAT')}).strict().parse(req.body ?? {});
   // 幂等键既是 api_idempotency 的 scope，也是 payment_record 的审计字段
@@ -570,6 +655,14 @@ api.post('/orders/:id/pay', requirePermission('order:query'), run(async(req,res)
       [orderId,order.order_no,res.locals.user.id,body.channel,normalizeAmount(order.total_amount),idempotencyKey,tradeNo]
     );
     await conn.query(`UPDATE tour_order SET status='PAID',paid_at=UTC_TIMESTAMP(),is_stock_locked=0 WHERE id=?`,[orderId]);
+    await notifyUserQuietly({
+      userId: Number(res.locals.user.id),
+      category: 'PAYMENT',
+      title: '支付成功',
+      content: `订单 ${order.order_no} 已支付 ¥${normalizeAmount(order.total_amount)}，行程名额已锁定。`,
+      bizNo: String(order.order_no),
+      eventKey: `payment:${orderId}:paid`
+    }, conn);
     const [payments]=await conn.query<RowDataPacket[]>(
       'SELECT id,paid_at FROM payment_record WHERE order_id=?',[orderId]
     );
@@ -583,51 +676,56 @@ api.post('/orders/:id/pay', requirePermission('order:query'), run(async(req,res)
   });
 }));
 
-api.post('/orders/:id/refund', requirePermission('order:query'), run(async(req,res)=>{
+api.post('/orders/:id/refund', run(async(req,res)=>{
   const orderId=id.parse(req.params.id);
   const body=z.object({refund_reason:text(255)}).strict().parse(req.body ?? {});
   await write(req,res,async conn=>{
     const [rows]=await conn.query<RowDataPacket[]>('SELECT * FROM tour_order WHERE id=? AND user_id=? FOR UPDATE',[orderId,res.locals.user.id]);
     if(!rows.length) throw new ApiError(404,20016,'订单不存在');
     const order=rows[0];
-    const decision=decideRefund(order.status);
+    const decision=decideRefundRequest(order.status);
 
-    // 已退款：重放既有结果（退款按钮连点两次也只退一次）
+    // 已申请/已退款：重放既有结果（退款按钮连点两次也只留一条申请）
     if(decision==='REPLAY'){
       const [payments]=await conn.query<RowDataPacket[]>(
         'SELECT id,refunded_at,refund_reason,amount FROM payment_record WHERE order_id=?',[orderId]
       );
       const payment=payments[0];
       return {data:{
-        order_id:orderId,status:REFUND_STATUS,
+        order_id:orderId,
+        status:order.status===REFUND_STATUS?REFUND_STATUS:REFUNDING_STATUS,
         amount:normalizeAmount(order.total_amount),
         refund_reason:payment?.refund_reason ?? order.refund_reason ?? null,
+        refund_requested_at:order.refund_requested_at ?? null,
         refunded_at:payment?.refunded_at ?? order.refunded_at ?? null,
         replayed:true
       }};
     }
     if(decision==='REJECT'){
-      throw new ApiError(409,20011,'订单当前状态不允许退款（只有已支付订单可退）');
+      throw new ApiError(409,20011,'订单当前状态不允许申请退款（只有已支付订单可申请）');
     }
 
-    await restoreSoldSeats(conn,order);
+    // 申请退款：只落 REFUNDING + 申请时间/原因，不动库存、不动资金流水 ——
+    // 名额要等商家或平台审批通过才释放，避免"申请中就先把位置放出去被别人订走"。
     await conn.query(
-      `UPDATE tour_order SET status='REFUNDED',refunded_at=UTC_TIMESTAMP(),refund_reason=? WHERE id=?`,
-      [body.refund_reason,orderId]
+      `UPDATE tour_order SET status='REFUNDING',refund_prev_status=?,refund_requested_at=UTC_TIMESTAMP(),
+        refund_reason=? WHERE id=?`,
+      [order.status,body.refund_reason,orderId]
     );
-    await conn.query(
-      `UPDATE payment_record SET status='REFUNDED',refunded_at=UTC_TIMESTAMP(),refund_reason=? WHERE order_id=?`,
-      [body.refund_reason,orderId]
-    );
-    const [payments]=await conn.query<RowDataPacket[]>(
-      'SELECT id,refunded_at FROM payment_record WHERE order_id=?',[orderId]
-    );
-    const payment=payments[0] ?? {};
+    await notifyUserQuietly({
+      userId: Number(res.locals.user.id),
+      category: 'REFUND',
+      title: '退款申请已提交',
+      content: `订单 ${order.order_no} 的退款申请已提交，等待商家或平台审批。`,
+      bizNo: String(order.order_no),
+      eventKey: `refund:${orderId}:requested`
+    }, conn);
     return {data:{
-      order_id:orderId,status:REFUND_STATUS,
+      order_id:orderId,status:REFUNDING_STATUS,
       amount:normalizeAmount(order.total_amount),
       refund_reason:body.refund_reason,
-      refunded_at:payment.refunded_at ?? null,
+      refund_requested_at:new Date().toISOString(),
+      refunded_at:null,
       replayed:false
     }};
   });
@@ -677,7 +775,9 @@ api.get('/admin/routes', requirePermission('route:line:query'), run(async(req,re
     keyword:z.string().max(100).optional(),
     status:z.enum(['DRAFT','ON_SALE','OFF_SALE']).optional()
   });
-  const conds=['agency_id=?']; const params:any[]=[res.locals.user.agency_id];
+  const superAdmin = Array.isArray(res.locals.user?.roles) && res.locals.user.roles.includes('SUPER_ADMIN');
+  const conds = superAdmin ? ['1=1'] : ['agency_id=?'];
+  const params: any[] = superAdmin ? [] : [res.locals.user.agency_id];
   if(p.keyword){conds.push('(title LIKE ? OR product_no LIKE ?)');params.push(`%${p.keyword}%`,`%${p.keyword}%`);}
   if(p.status){conds.push('status=?');params.push(p.status);}
   const where='WHERE '+conds.join(' AND ');
@@ -688,7 +788,16 @@ api.post('/admin/routes', requirePermission('route:line:add'), run(async(req,res
   const body=z.object({title:text(100),destination:text(100),default_days:z.number().int().min(1).max(30),style_tag:text(30),base_price_rmb:money}).strict().parse(req.body);
   await write(req,res,async conn=>{
     const no=generateUlid();
-    await conn.query(`INSERT INTO travel_product(product_no,agency_id,title,destination,default_days,style_tag,base_price_rmb,status,created_by) VALUES (?,?,?,?,?,?,?,'ON_SALE',?)`,[no,res.locals.user.agency_id,body.title,body.destination,body.default_days,body.style_tag,body.base_price_rmb,res.locals.user.id]);
+    const [created] = await conn.query<ResultSetHeader>(`INSERT INTO travel_product(product_no,agency_id,title,destination,default_days,style_tag,base_price_rmb,status,created_by) VALUES (?,?,?,?,?,?,?,'ON_SALE',?)`,[no,res.locals.user.agency_id,body.title,body.destination,body.default_days,body.style_tag,body.base_price_rmb,res.locals.user.id]);
+    // 新线路默认开放未来 30 天库存（50 席/日），否则刚上架就“已售罄”。
+    for (let offset = 0; offset < 30; offset += 1) {
+      await conn.query(
+        `INSERT INTO route_stock (route_id, travel_date, total_seats, locked_seats, sold_seats, version)
+         VALUES (?, DATE_ADD(CURDATE(), INTERVAL ? DAY), 50, 0, 0, 0)
+         ON DUPLICATE KEY UPDATE route_id = route_id`,
+        [created.insertId, offset]
+      );
+    }
     const [rows]=await conn.query<RowDataPacket[]>(`SELECT ${routeFields} FROM travel_product WHERE product_no=?`,[no]);
     await conn.query(
       `INSERT INTO sys_audit_log
@@ -754,8 +863,30 @@ api.patch('/admin/routes/:id', requirePermission('route:line:update'), run(async
   });
   await cacheDel('routes:hot');
 }));
+// 下架线路：软删除，保留历史订单和财务口径；重新上架走 PATCH status=ON_SALE。
+api.delete('/admin/routes/:id', requirePermission('route:line:delete'), run(async(req,res)=>{
+  const routeId=id.parse(req.params.id);
+  await write(req,res,async conn=>{
+    const [existing]=await conn.query<RowDataPacket[]>(
+      'SELECT * FROM travel_product WHERE id=? AND agency_id=? FOR UPDATE',
+      [routeId,res.locals.user.agency_id]
+    );
+    if(!existing.length) throw new ApiError(404,20016,'线路不存在');
+    await conn.query(`UPDATE travel_product SET status='OFF_SALE' WHERE id=? AND agency_id=?`,[routeId,res.locals.user.agency_id]);
+    await conn.query(
+      `INSERT INTO sys_audit_log
+        (actor_id, action, resource_type, resource_id, request_method, request_path, before_data, trace_id)
+       VALUES (?, 'DELETE', 'ROUTE', ?, ?, ?, ?, ?)`,
+      [res.locals.user.id, routeId, req.method, req.originalUrl, JSON.stringify(existing[0]), res.locals.traceId]
+    );
+    const [docRows] = await conn.query<RowDataPacket[]>(SEARCH_PAYLOAD_FIELDS, [routeId]);
+    await enqueueSearchSync(conn, 'route', routeId, 'UPSERT', routeRowToPayload(docRows[0]), res.locals.traceId);
+    return {data:{route_id:String(routeId),status:'OFF_SALE'}};
+  });
+  await cacheDel('routes:hot');
+}));
 api.get('/admin/orders', requirePermission('order:manage:query'), run(async(req,res)=>{
-  const p=page(req.query,['created_at','total_amount'],{status:z.enum(['CREATED','PAID','CANCELED','COMPLETED','REFUNDED']).optional()});
+  const p=page(req.query,['created_at','total_amount'],{status:z.enum(['CREATED','PAID','REFUNDING','CANCELED','COMPLETED','REFUNDED']).optional()});
   const status=({CREATED:'PENDING',CANCELED:'CANCELLED'} as Record<string,string>)[p.status]??p.status;
   const where=`FROM tour_order WHERE product_id IN (SELECT id FROM travel_product WHERE agency_id=?)${status?' AND status=?':''}`;
   const result=await list(
@@ -800,3 +931,5 @@ api.get('/admin/analytics', requirePermission('order:manage:query'), run(async(r
   );
   reply(res,{...orderRows[0],...routeRows[0],...todayRows[0]});
 }));
+
+

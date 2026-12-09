@@ -5,6 +5,7 @@ import { pool } from '../db/connection.js';
 import { ApiError, id, reply, run, page, list, write, maskMobile } from './core.js';
 import { requireAction } from '../auth/rbac.js';
 import { chat, llmInfo } from '../agent/llm.js';
+import { reviewRefund, listRefundRequests } from './refundReview.js';
 
 /**
  * 平台端接口 —— 支撑平台方 Web 原型 9 页面的真实数据
@@ -319,7 +320,7 @@ platform.post('/platform/users/:id/roles', requireAction('system:user', 'update'
 platform.get('/platform/orders', requireAction('analytics:platform', 'query'), run(async (req, res) => {
   const p = page(req.query, ['created_at', 'total_amount'], {
     keyword: z.string().max(50).optional(),
-    status: z.enum(['PENDING', 'PAID', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'REFUNDED']).optional(),
+    status: z.enum(['PENDING', 'PAID', 'REFUNDING', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'REFUNDED']).optional(),
     agency_id: id.optional()
   });
   const conds = ['1=1'];
@@ -330,7 +331,9 @@ platform.get('/platform/orders', requireAction('analytics:platform', 'query'), r
   const where = ` WHERE ${conds.join(' AND ')}`;
   const data = await list(pool,
     `SELECT o.id, o.id AS order_id, o.order_no, a.agency_name, p.title AS route_title,
-       o.traveler_count AS people_count, o.total_amount AS amount, o.status, o.contact_name, o.contact_phone,
+       o.traveler_count AS people_count, o.total_amount AS amount,
+       o.order_source, o.unit_price_rmb,
+       o.status, o.contact_name, o.contact_phone,
        o.travel_date, o.created_at, o.paid_at
      FROM tour_order o JOIN travel_product p ON p.id=o.product_id JOIN travel_agency a ON a.id=p.agency_id${where}`,
     `SELECT COUNT(*) AS total FROM tour_order o JOIN travel_product p ON p.id=o.product_id${where}`, params, p,
@@ -353,7 +356,13 @@ platform.get('/platform/finance/summary', requireAction('finance:platform', 'que
       (SELECT COUNT(DISTINCT agency_id) FROM settlement WHERE status='PENDING') AS pending_agencies,
       (SELECT COALESCE(SUM(payable_amount),0) FROM settlement WHERE status='SETTLED') AS settled_amount,
       (SELECT COALESCE(SUM(total_amount),0) FROM tour_order WHERE status='REFUNDED') AS refund_amount,
-      (SELECT COUNT(*) FROM tour_order WHERE status='REFUNDED') AS refund_count
+      (SELECT COUNT(*) FROM tour_order WHERE status='REFUNDED') AS refund_count,
+      (SELECT COALESCE(SUM(total_amount),0) FROM tour_order
+        WHERE order_source='SECKILL' AND status IN ('PAID','CONFIRMED','COMPLETED')) AS seckill_gmv,
+      (SELECT COUNT(*) FROM tour_order
+        WHERE order_source='SECKILL' AND status IN ('PAID','CONFIRMED','COMPLETED')) AS seckill_order_count,
+      (SELECT COALESCE(SUM(total_amount),0) FROM tour_order
+        WHERE order_source='SECKILL' AND status='REFUNDED') AS seckill_refund_amount
   `);
   reply(res, kpiRows[0]);
 }));
@@ -391,13 +400,59 @@ platform.post('/platform/settlements/:id/confirm', requireAction('finance:platfo
 platform.get('/platform/refunds', requireAction('finance:platform', 'query'), run(async (_req, res) => {
   const [rows] = await pool.query<RowDataPacket[]>(`
     SELECT o.order_no, u.nickname AS customer, o.contact_phone AS masked_phone, a.agency_name,
-       o.total_amount AS amount, o.refund_reason, o.refunded_at, o.status
+       o.total_amount AS amount, o.refund_reason, o.refunded_at, o.status,
+       pr.trade_no, pr.channel AS pay_channel
      FROM tour_order o
      JOIN travel_product p ON p.id=o.product_id
      JOIN travel_agency a ON a.id=p.agency_id
      LEFT JOIN sys_user u ON u.id=o.user_id
+     LEFT JOIN payment_record pr ON pr.order_id=o.id
      WHERE o.status='REFUNDED' ORDER BY o.refunded_at DESC LIMIT 20`);
   reply(res, { list: rows.map((r) => ({ ...r, masked_phone: maskMobile(r.masked_phone) })), total: rows.length, has_more: false });
+}));
+
+/**
+ * P 端：待审批退款列表（C 端申请后卡在 REFUNDING 的订单，全平台口径）
+ */
+platform.get('/platform/refunds/pending', requireAction('finance:platform', 'query'), run(async (_req, res) => {
+  const rows = await listRefundRequests(pool, { limit: 20 });
+  reply(res, { list: rows, total: rows.length });
+}));
+
+/**
+ * P 端：审批退款（通过 / 驳回），权限 finance:platform:settle
+ * 与 B 端商家审批共用 refundReview 实现：库存回补、payment_record、审计都在同一事务里。
+ */
+for (const action of ['approve', 'reject'] as const) {
+  platform.post(`/platform/refunds/:id/${action}`, requireAction('finance:platform', 'settle'), run(async (req, res) => {
+    const orderId = id.parse(req.params.id);
+    const body = z.object({ remark: z.string().max(200).optional() }).strict().parse(req.body ?? {});
+    const user = userOf(req);
+    await write(req, res, async (conn) => reviewRefund(conn, {
+      orderId,
+      action,
+      reviewerId: user.id,
+      reviewerName: user.nickname,
+      remark: body.remark ?? '',
+      agencyId: null
+    }));
+  }));
+}
+
+/**
+ * P 端财务日结（只读）：直接读 S1 建的 v_payment_daily 视图，避免平台侧再写一份口径。
+ * 视图字段：stat_date / paid_count / refund_count / paid_amount / refund_amount
+ */
+platform.get('/platform/finance/daily', requireAction('finance:platform', 'query'), run(async (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 14, 60);
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT stat_date, paid_count, refund_count, paid_amount, refund_amount
+       FROM v_payment_daily ORDER BY stat_date DESC LIMIT ?`, [limit]);
+  const [totals] = await pool.query<RowDataPacket[]>(
+    `SELECT COALESCE(SUM(paid_amount),0) AS paid_amount, COALESCE(SUM(refund_amount),0) AS refund_amount,
+            COALESCE(SUM(paid_count),0) AS paid_count, COALESCE(SUM(refund_count),0) AS refund_count
+       FROM v_payment_daily`);
+  reply(res, { list: rows, totals: totals[0] });
 }));
 
 // ---------------------------------------------------------------------------
@@ -538,3 +593,5 @@ platform.get('/platform/analytics', requireAction('analytics:platform', 'query')
       FROM travel_agency a WHERE a.status='ACTIVE' ORDER BY order_count DESC LIMIT 6`);
   reply(res, { days, funnel, trend, destination_heat: destHeat, product_rank: productRank, tag_distribution: tagDist, city_distribution: cityDist, agency_performance: agencyPerf });
 }));
+
+

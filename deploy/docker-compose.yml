@@ -26,6 +26,14 @@ services:
       - ../database/15_seckill_window.sql:/docker-entrypoint-initdb.d/16_seckill_window.sql:ro
       # S3 / rlzn：全文搜索 outbox / 行为日志 / T6 压测大表
       - ../database/17_search_sync.sql:/docker-entrypoint-initdb.d/17_search_sync.sql:ro
+      # S1：平台分析权限 / 支付流水 / 订单用户权限 / 退款审批 / 秒杀 / 通知 / 智能体附件
+      - ../database/18_platform_analytics_perm.sql:/docker-entrypoint-initdb.d/18_platform_analytics_perm.sql:ro
+      - ../database/19_payment.sql:/docker-entrypoint-initdb.d/19_payment.sql:ro
+      - ../database/20_order_user_permissions.sql:/docker-entrypoint-initdb.d/20_order_user_permissions.sql:ro
+      - ../database/21_refund_approval.sql:/docker-entrypoint-initdb.d/21_refund_approval.sql:ro
+      - ../database/22_seckill_activity.sql:/docker-entrypoint-initdb.d/22_seckill_activity.sql:ro
+      - ../database/23_notification.sql:/docker-entrypoint-initdb.d/23_notification.sql:ro
+      - ../database/24_chat_attachment.sql:/docker-entrypoint-initdb.d/24_chat_attachment.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\""]
       interval: 5s

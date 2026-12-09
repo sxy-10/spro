@@ -26,6 +26,8 @@ export interface ChatOptions {
   timeoutMs?: number;
   /** 是否启用思考模式（仅对 flash / reasoner 类模型下发） */
   thinking?: boolean;
+  /** 调用方取消（HTTP 客户端断开 / 用户点停止）时中止上游请求，不再重试 */
+  signal?: AbortSignal;
 }
 
 /** 进程内缓存：模型不可用时会自动降级到 deepseek-chat 并记住结果 */
@@ -92,8 +94,15 @@ export interface ChatResult {
 }
 
 async function callOnce(messages: ChatMessage[], model: string, opts: ChatOptions): Promise<ChatResult> {
+  if (opts.signal?.aborted) {
+    const error = new Error('Aborted');
+    error.name = 'AbortError';
+    throw error;
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 60000);
+  const onExternalAbort = () => controller.abort();
+  opts.signal?.addEventListener('abort', onExternalAbort, { once: true });
   const started = Date.now();
 
   const body: Record<string, unknown> = {
@@ -149,6 +158,7 @@ async function callOnce(messages: ChatMessage[], model: string, opts: ChatOption
     };
   } finally {
     clearTimeout(timeout);
+    opts.signal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -158,6 +168,7 @@ async function callOnce(messages: ChatMessage[], model: string, opts: ChatOption
  */
 export async function chat(messages: ChatMessage[], opts: ChatOptions = {}): Promise<ChatResult | null> {
   if (!llmEnabled(opts.apiKey)) return null;
+  if (opts.signal?.aborted) return null;
 
   const model = llmModel();
   try {
@@ -166,6 +177,7 @@ export async function chat(messages: ChatMessage[], opts: ChatOptions = {}): Pro
 
     // 正文为空：多半是思考 token 把预算吃满（finish_reason=length）
     console.warn(`[llm] 正文为空（finish=${first.finishReason ?? 'unknown'}，thinking 已占用 completion 预算），关闭思考模式重试`);
+    if (opts.signal?.aborted) return null;
     const retry = await callOnce(messages, model, {
       ...opts,
       thinking: false,
@@ -176,6 +188,10 @@ export async function chat(messages: ChatMessage[], opts: ChatOptions = {}): Pro
     return null;
   } catch (e1) {
     const err1 = e1 as Error & { status?: number };
+    if (opts.signal?.aborted) {
+      console.warn('[llm] 客户端已取消，停止重试');
+      return null;
+    }
     if (err1.name === 'AbortError') {
       console.warn('[llm] DeepSeek 调用超时');
       return null;
@@ -195,6 +211,7 @@ export async function chat(messages: ChatMessage[], opts: ChatOptions = {}): Pro
     // 限流 / 服务端错误 → 退避重试一次
     if (err1.status === 429 || (err1.status && err1.status >= 500)) {
       await new Promise((r) => setTimeout(r, 800));
+      if (opts.signal?.aborted) return null;
       try {
         return await callOnce(messages, model, opts);
       } catch (e3) {

@@ -1,4 +1,4 @@
-export type ActiveTabKey = 'plan' | 'itinerary' | 'agent' | 'consult' | 'explore' | 'profile' | 'orders' | 'admin';
+export type ActiveTabKey = 'plan' | 'itinerary' | 'agent' | 'consult' | 'explore' | 'profile' | 'orders' | 'admin' | 'booking';
 
 export interface DayActivityItem {
   timeString?: string;
