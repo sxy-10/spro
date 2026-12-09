@@ -1,0 +1,38 @@
+[
+  {
+    "level": 50,
+    "queued": 50,
+    "rejected": 0,
+    "avg": 553.3,
+    "p95": 623,
+    "max": 629,
+    "dbOrders": 50,
+    "sold": 50,
+    "redisLeft": 150,
+    "ok": true
+  },
+  {
+    "level": 100,
+    "queued": 100,
+    "rejected": 0,
+    "avg": 635,
+    "p95": 772,
+    "max": 786,
+    "dbOrders": 100,
+    "sold": 100,
+    "redisLeft": 100,
+    "ok": true
+  },
+  {
+    "level": 200,
+    "queued": 200,
+    "rejected": 0,
+    "avg": 1135.6,
+    "p95": 1403,
+    "max": 1425,
+    "dbOrders": 200,
+    "sold": 200,
+    "redisLeft": 0,
+    "ok": true
+  }
+]
