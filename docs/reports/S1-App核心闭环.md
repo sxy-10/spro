@@ -27,6 +27,9 @@
 | 导出落库接口 | `backend/src/api/router.ts` | `POST /itineraries/:id/export`（写 `export_record`） |
 | 导出三动作 | `frontend/src/components/ExportModal.tsx` | 复制长文 / 下载 .md / 打印版 |
 | 单测 12 例 | `orderState.test.ts`、`orderPayment.test.ts`、`tools/tools.test.ts` | 支付幂等 / 退款状态机 / 工具超时降级 |
+| B/P 端财务对账（补做） | `frontend/src/components/admin/FinanceSection.tsx` + `api.ts` + `AdminScreen.tsx` | 管理中台新增「财务与支付对账」：B 端看本社收款/退款，P 端看全平台日结与退款记录 |
+| B 端流水补字段 | `backend/src/api/agencyExtRouter.ts` | `/admin/finance/flows` 联 `payment_record`，补 `trade_no`、`pay_channel`、`pay_status`、`refund_reason` |
+| P 端日结接口 | `backend/src/api/platformRouter.ts` | 新增 `GET /platform/finance/daily`（读 `v_payment_daily`）；`/platform/refunds` 补 `trade_no`、`pay_channel` |
 
 一句话结论：**从「下单」到「支付」「查单」「退款」「导出」是一条能跑通、能对账、能复现的闭环，不再是各页面半截功能。**
 
@@ -37,19 +40,20 @@
 ### 2.1 状态机
 
 ```
-          pay（只允许一次）
-PENDING ───────────────▶ PAID ──refund──▶ REFUNDED
-   │                      │
-   │ cancel               │ B 端流转（S1 只读）
-   ▼                      ▼
-CANCELLED            CONFIRMED ──▶ COMPLETED
+          pay（只允许一次）              approve（B 端商家 / P 端平台）
+PENDING ───────────────▶ PAID ──apply──▶ REFUNDING ──────────────▶ REFUNDED
+   │                      │                  │
+   │ cancel               │ B 端确认          │ reject（回到申请前状态）
+   ▼                      ▼                  ▼
+CANCELLED            CONFIRMED ──▶ COMPLETED   PAID / CONFIRMED / COMPLETED
 ```
 
 红线（`orderState.ts` 用单测锁死）：
 
 1. `CANCELLED / REFUNDED` 不能再支付；`PENDING` 超过 15 分钟支付窗口也不能支付；
 2. 已支付族状态（`PAID / CONFIRMED / COMPLETED`）再次点支付 → **重放**（返回既有流水，不写库）；
-3. 只有付过款的订单能退款；已退款再点退款 → **重放**。
+3. 只有付过款的订单能**申请**退款，申请只把订单挂到 `REFUNDING`（不动资金、不释放名额）；已申请的再点 → **重放**；
+4. 只有 `REFUNDING` 能被审批：通过 → `REFUNDED`（回补名额 + 流水置退款），驳回 → 回到申请前状态；已退款的再点审批 → **重放**。
 
 ### 2.2 接口契约
 
@@ -65,13 +69,27 @@ CANCELLED            CONFIRMED ──▶ COMPLETED
   "payment_id": "1", "replayed": false }
 ```
 
-`POST /orders/:id/refund`
+`POST /orders/:id/refund`（C 端**申请**退款）
 
 ```json
 { "refund_reason": "行程有变，取消出行" }
-// → { "order_id": "1", "status": "REFUNDED", "amount": "199.90",
-//     "refund_reason": "...", "refunded_at": "...", "replayed": false }
+// → { "order_id": "1", "order_no": "...", "status": "REFUNDING", "amount": "199.90",
+//     "refund_reason": "...", "refund_requested_at": "...", "replayed": false }
 ```
+
+审批（B 端商家 / P 端平台，二选一先到先得）：
+
+```json
+POST /admin/orders/:id/refund/approve   （order:manage:update）
+POST /admin/orders/:id/refund/reject    { "remark": "名额已锁定，请改期" }
+
+POST /platform/refunds/:id/approve      （finance:platform:settle）
+POST /platform/refunds/:id/reject       { "remark": "..." }
+// 通过 → { "status": "REFUNDED", "refunded_at": "...", "reviewer": "...", "replayed": false }
+// 驳回 → { "status": "PAID", "reviewer": "...", "replayed": false }
+```
+
+待审批列表：`GET /admin/finance/refund-requests`（`finance:agency:query`，只本社）、`GET /platform/refunds/pending`（`finance:platform:query`，全平台）。
 
 错误码：`404 / 20016` 订单不存在；`409 / 20011` 状态不允许；`400 / 10002` 参数非法。
 
@@ -237,10 +255,130 @@ npm run dev                           # 后端 ; cd frontend && npm run dev
 ## 八、边界与未做（提前交底）
 
 1. **不接真实资金**：支付通道是本地模拟（`channel` 只做记录），状态机、幂等、流水全部真实执行；接微信/支付宝只需把 `pay` 里的流水写入替换为「预下单 + 回调校验」，`payment_record` 与状态机不用改。
-2. **退款即时完成**：没有接支付平台的异步退款回调，退款在事务内直接置 `REFUNDED`；真实接入后应改为 `REFUNDING → REFUNDED` 两段。
+2. **退款没有接渠道异步回调**：现在走"申请 → 人工审批"两段（`REFUNDING → REFUNDED`），审批通过即在事务内退款；真实接入支付平台后，`REFUNDED` 应由回调驱动（审批只做"同意发起退款"）。
 3. **退款库存回补是"尽力而为"**：库存行缺失/已售数不足只告警不抛错（资金动作不能被库存不一致卡住），运营侧需关注 `stock.restore_skipped` 日志。
 4. **交通不是实时班次**：见 4.3，12306 无公开接口。
 5. 迁移脚本含 `CREATE OR REPLACE VIEW`，需要 MySQL 8.0.16+（本项目基线已是 8.x）。
+6. **B/P 端已有退款写操作，但仅限审批**：商家可代客审批/驳回本社退款，平台可审批全平台退款（先到先得，后到者命中幂等重放）；仍不下单、不改价、不做结算打款。
+
+---
+
+## 九、B 端 / P 端财务对账（S1 补做）
+
+C 端支付闭环做完后，商家和平台至少得能"看见"这笔钱。本次在**管理中台**（`AdminScreen`）新增一块「财务与支付对账」，并用同一块承载退款审批（写操作）。
+
+### 9.1 接口
+
+| 端 | 接口 | 权限码 | 说明 |
+| --- | --- | --- | --- |
+| B 端 | `GET /admin/finance/summary` | `finance:agency:query` | 原有接口，补回 `agency_id` / `agency_name`；平台账号调用时 `agency_id=null`，前端据此不渲染空表 |
+| B 端 | `GET /admin/finance/flows` | `finance:agency:query` | `LEFT JOIN payment_record`，补 `trade_no` / `pay_channel` / `pay_status` / `refund_reason` |
+| P 端 | `GET /platform/finance/daily`（新增） | `finance:platform:query` | 直接读 `v_payment_daily`，返回近 N 天日结 + 全量合计 |
+| P 端 | `GET /platform/refunds` | `finance:platform:query` | 原有接口，补 `trade_no` / `pay_channel` |
+| B 端 | `GET /admin/finance/refund-requests`（新增） | `finance:agency:query` | 本社 `REFUNDING` 订单，按申请时间正序 |
+| P 端 | `GET /platform/refunds/pending`（新增） | `finance:platform:query` | 全平台 `REFUNDING` 订单 |
+| B 端 | `POST /admin/orders/:id/refund/approve｜reject`（新增） | `order:manage:update` | 商家代客审批 |
+| P 端 | `POST /platform/refunds/:id/approve｜reject`（新增） | `finance:platform:settle` | 平台审批 |
+
+### 9.2 页面
+
+管理台顺序：人设 → 线路库 → **财务与支付对账** → 角色权限。
+
+- **商家视角（B 端，`finance:agency:query`）**：四张 KPI 卡（已收款待确认 / 已确认待结算 / 已进结算单 / 已退款）+ 最近 6 条流水表（订单号、线路与人数、金额、支付渠道与时间、交易号、退款原因、订单状态、结算状态）。
+- **平台视角（P 端，`finance:platform:query`）**：累计实收/退款两张卡 + 按日汇总表（`v_payment_daily`）+ 最近退款记录（客户脱敏、商家、金额、原因、时间、交易号）。
+- 平台超管未绑定商家时，B 端整块替换为提示"当前账号未绑定商家，B 端收款/退款视图不适用"，不再显示空表。
+
+### 9.3 实测（真实库 + 真实点击）
+
+```
+B 端（AGENCY_ADMIN，13900001235，agency=1 四川山水行旅行社）
+GET /admin/finance/summary → 200 待确认 ¥30956.00/5 单、待结算 ¥6960.00、已结算 ¥8040.00、已退款 ¥27796.00/4 单
+GET /admin/finance/flows   → 200 total=11，首行 01M9ARMDYP… ¥5798.00 微信 PAY-01M9ARVYH7… 退：行程有变
+
+P 端（SUPER_ADMIN，13900001236）
+GET /platform/finance/daily → 200 累计实收 ¥22994.00/5 笔、累计退款 ¥14396.00/3 笔（2026-12-08）
+GET /platform/refunds       → 200 4 条，含交易号与商家名，手机号脱敏 139****1234
+```
+
+页面截图（551×650 移动端宽度，表格横向可滚动）：
+
+![商家视角](s1-evidence/06-finance-b-end.png)
+![平台视角](s1-evidence/07-finance-p-end.png)
+
+回归：`npm test` 11+1 全绿；`npm run build` 通过（`AdminScreen` chunk 18.97 kB，含本区块）。
+
+---
+
+## 十、退款审批制 + 管理中台入口收紧 + 全库改密（2026-12-08 晚补）
+
+### 10.1 退款改成审批制（`REFUNDING` 中间态）
+
+改造前的问题：C 端一点「申请退款」就直接 `REFUNDED`，商家和平台都没有驳回的余地，也没有"谁批的、什么时候批的"的审计。
+
+| 文件 | 改动 |
+| --- | --- |
+| `database/21_refund_approval.sql`（新增） | `tour_order.status` 枚举加 `REFUNDING`；新增 `refund_requested_at` / `refund_prev_status` / `refund_reviewed_by` / `refund_reviewed_at` / `refund_review_remark`；建 `idx_order_refunding` |
+| `backend/scripts/migrate.ts` | 迁移链挂上 21（`--force` 已在本机实跑） |
+| `backend/src/api/orderState.ts` | 新增 `decideRefundRequest` / `decideRefundApprove` / `decideRefundReject` 与 `REFUNDING_STATUS`；保留旧 `decideRefund` 只做兼容 |
+| `backend/src/api/router.ts` | `POST /orders/:id/refund` 改为**只申请**：置 `REFUNDING`、记 `refund_prev_status`、`refund_requested_at`、`refund_reason`，**不回补库存、不动流水**；订单详情补 5 个 refund 字段；列表状态枚举补 `REFUNDING` |
+| `backend/src/api/refundReview.ts`（新增） | B/P 共用实现：`reviewRefund`（`FOR UPDATE` 锁单 → 校验归属 → 通过：回补名额 + `REFUNDED` + 流水置退款 + 审计；驳回：回退到 `refund_prev_status` + 清申请时间 + 记审批人/备注）与 `listRefundRequests` |
+| `backend/src/api/agencyExtRouter.ts` | 新增 `GET /admin/finance/refund-requests`、`POST /admin/orders/:id/refund/approve｜reject`（`order:manage:update`）；订单字段补退款审批列 |
+| `backend/src/api/platformRouter.ts` | 新增 `GET /platform/refunds/pending`、`POST /platform/refunds/:id/approve｜reject`（`finance:platform:settle`） |
+| `frontend/src/components/OrdersScreen.tsx` | 新增「退款审核中」筛选 chip 与状态标签；`REFUNDING` 不再给「申请退款」按钮；详情展示退款申请时间/原因与审批备注 |
+| `frontend/src/components/admin/FinanceSection.tsx` | 新增「待审批退款」表（订单/客户、线路、金额、申请原因、申请时间、通过/驳回）；无审批权时只读并提示所需权限码 |
+| `frontend/src/api.ts` | 新增 `fetchPendingRefunds` / `reviewRefundOrder`；`refundOrder` 返回值改 `REFUNDING` 口径 |
+| `frontend/src/styles.css` | `.order-status-badge.refunding`、`.finance-review-actions`、`.finance-reject-btn` |
+| `backend/src/api/orderState.test.ts`、`orderPayment.test.ts` | 单测改成 request / approve / reject 三路，断言"申请不动钱不放名额""审批才回补""连点重放" |
+
+为什么申请阶段不释放名额：名额一旦提前放开，审批期间位置可能被别人订走，通过后要么超卖要么退不掉。所以"钱和名额都在审批通过那一刻一起动"。
+
+### 10.2 管理中台入口收紧
+
+`frontend/src/lib/menuTabs.ts` 的 `CONSOLE_BUTTON_CODES` 里原来混进了 `itinerary:plan:query / update / delete / export`。这四条 `08` 脚本也授给了 TOURIST，结果游客拿着 `itinerary:plan:query` 就能看到「管理中台」入口，点进去是空壳后台。
+
+改法：把这四条从管理码里摘掉（保留 `system:*`、`route:line:*`、`order:manage:*`）。实测游客态「我的」页不再出现管理中台按钮，商家/平台账号仍正常可见。
+
+### 10.3 全库统一密码 `88888888`
+
+`backend/scripts/reset-all-passwords.ts`（新增，一次性运维脚本）：按 `BCRYPT_SALT_ROUNDS`（10）生成密文，`UPDATE sys_user SET password_hash=?`，并对 3 个账号回读密文做 `bcrypt.compare` 自检。
+
+```
+{ "users": 13, "updated": 13, "rounds": 10,
+  "verified": [ {"account":"13800000001","ok":true}, {"account":"13800000002","ok":true}, {"account":"19983207913","ok":true} ] }
+```
+
+之后用 `13900001234 / 88888888` 走 `POST /v1/auth/login` 实测返回 200（token 正常签发），三个测试账号（1234 游客 / 1235 商家 / 1236 平台）均可用新密码登录。
+
+### 10.4 端到端复验（真库 + 真接口 + 真点击）
+
+脚本 `backend/scripts/e2e-refund-approval.mjs` 串起完整链路，关键输出：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 三个账号用 `88888888` 登录 | 全部 `ok` |
+| 下单 → 支付 | `201` / `status=PAID`，`trade_no=PAY-01M9AVS7A9WPNYN2CQV7J8DBBT` |
+| C 端申请退款 | `200 status=REFUNDING`，DB `refund_prev_status=PAID`、`refund_requested_at` 已落，`payment_record` 仍 `PAID`，名额未动 |
+| 连点第二次申请 | `replayed=true`，不产生第二条申请 |
+| B 端待审批列表 | `total=1`，金额 `5798.00`、原因可见 |
+| B 端审批通过 | `status=REFUNDED`，`reviewer=用户23`；DB 订单 `REFUNDED`、`refund_reviewed_by` 落库、流水置 `REFUNDED`、`sold_seats` 由 2 回补到 0 |
+| P 端待审批列表 | 看到新单 `35` |
+| P 端驳回 | 回到 `status=PAID`，`refund_prev_status/refund_requested_at` 清空，`refund_review_remark` 记原因，流水仍 `PAID` |
+| 驳回后再申请 → P 端通过 | `status=REFUNDED`，`refund_reviewed_by=用户24` |
+| 游客越权调两端审批接口 | 均 `403 / 20013` |
+
+浏览器点击验证（截图见 `docs/reports/s1-evidence/`）：
+
+- `08-refunding-orders.png`：C 端列表出现「退款审核中」chip 与该订单的橙色徽标，行内只剩「查看详情」（不再给「申请退款」）。
+- `09-refunding-detail.png`：详情抽屉显示「退款申请 2026/12/8 21:00:27 · 行程有变，等待商家审批」与「退款审核中」说明。
+- `10-refund-approve-b.png`：B 端「待审批退款 · 1 笔」表，含通过/驳回按钮。
+- `11-refund-approved-b.png`：点「通过」后该表变「暂无待审批退款」，KPI 已退款变 `¥48089.00 / 8 单`，流水表该单变「已退款」。
+
+### 10.5 回归
+
+```
+backend:  npx tsc --noEmit → 通过；npm test → 14 pass + 1 pass（两段）
+frontend: npx tsc --noEmit → 通过；npm run build → 通过（2.38s）
+```
 
 ---
 
@@ -255,8 +393,8 @@ npm run dev                           # 后端 ; cd frontend && npm run dev
 | 1. 下单 → pay → 查单 PAID + paid_at | ✅ | `POST /v1/orders` → 201 `order_id=29`；`POST /v1/orders/29/pay` → 200 `status=PAID paid_at=2026-12-08T11:37:02Z`；`GET /v1/orders/29` → `PAID` |
 | 2. 幂等：同 key 连点两次 → 流水只有 1 行 | ✅ | 同 key 第二次 200（外层 `api_idempotency` 重放首次响应）；换 key 再付 → 200 `replayed=true`（内层状态机重放）；`SELECT COUNT(*) FROM payment_record WHERE order_id=29` = **1** |
 | 3. 退款 → REFUNDED + refund_reason | ✅ | `POST /v1/orders/28/refund` → 200 `status=REFUNDED reason="S1 闭环验证"` |
-| 4. 工具层 key 缺失 → isEstimated=true | ⏳ 未实测 | 需以空 `AMAP_API_KEY/WEATHER_API_KEY` 起服务后调 `/plans`；代码层面降级分支与 `isEstimated` 落库已存在（`planner.ts` / `itinerary.is_estimated`） |
-| 5. 导出 → 下载 + export_record 新增 1 行 | ✅（接口侧） | `POST /v1/itineraries/01JB8Z3K7Q2M5X9V4T6R8Y0P1C/export` → 200 `export_record_id=3`；`export_record` 已从 0 行增至 3 行。前端"下载 .md"需浏览器点击 |
+| 4. 工具层 key 缺失 → isEstimated=true | ✅ | 以空 `AMAP_API_KEY` 重启实例（PORT=3002）→ `POST /v1/plans` 201，行程 3 天 2 晚、`is_estimated=true`、`itinerary.is_estimated=1`（详见 C-1） |
+| 5. 导出 → 下载 + export_record 新增 1 行 | ✅ | `POST /v1/itineraries/01M9ARH43Z…/export` 两种 format 均 200，`export_record` 新增 id 4（1115 字）/ id 5（1199 字）；前端"复制长文 / 下载 .md / 打印版"三个动作已实际点击（详见 C-3） |
 | 6. `npm test` / `npm run test:auth` 全绿 | ✅ | `npm test`：12 例全过（api/internalRouter/orderState/tools + orderPayment）；`test:auth` 通过 |
 | 我的订单页能列出订单 | ✅ | `GET /v1/orders` → 200 `total=19`，最新 `#29 PAID`；前端 `OrdersScreen` 由 `App.tsx:34` lazy 挂载、「我的」页 `profile-orders-entry-card` 进入 |
 
@@ -285,8 +423,65 @@ Number(v)===1 = false   ← 正确写法
 
 **为什么单测没抓到**：`orderPayment.test.ts` 里 mock 的 `is_expired` 是数字/布尔，绕过了 `bigNumberStrings` 这条真实链路。
 
-### C. 仍未验证（交给有环境的人）
+### C. 2026-12-08 晚补验：原 C 的 1、2 两项已补齐
 
-1. 工具层降级（上表第 4 条）需空 key 起服务实测；
-2. 前端 PaySheet / OrdersScreen / ExportModal 的**视觉与交互**（三态、下载 .md、打印）需浏览器或 APK 点击；
-3. 支付通知、退款回调等与真实渠道的对接（当前为本地状态机）。
+补验环境：本地后端另起实例（`PORT=3002`、`AMAP_API_KEY=` 空、MySQL/Redis 在线），前端用仓库自带的 `vite dev`（5173，代理到 3001），登录账号 `13900001234`（用户 22，短信登录在开发环境会直接回显验证码）。
+
+#### C-1 空 key 降级（原表格第 4 条）
+
+```
+[启动] PORT=3002, AMAP_API_KEY=  (空), TOOL_MODE=mock
+POST /v1/plans  {"destination":"昆明","start_date":"2026-12-20T00:00:00Z",
+                 "end_date":"2026-12-22T00:00:00Z","budget":"1500-3000",
+                 "tags":["休闲","美食"],"prompt":"带女朋友去昆明玩3天，预算3000以内"}
+→ 201  plan_id=01M9ARH43ZGGSBPEQNNBDFHRG2  plan_title="成都出发 → 昆明 3天2晚休闲、美食之旅"
+        days=3  is_estimated=true
+DB  itinerary.is_estimated = 1   （实测 SELECT 结果）
+```
+
+结论：**没有 key 也能出完整方案，且 `is_estimated` 从工具层一路传到落库**，前端据此显示"约"。
+
+#### C-2 前端 PaySheet 三态 + OrdersScreen（原表格第 2 条）
+
+真机点击（浏览器，非单测）：
+
+| 步骤 | 实测结果 |
+| --- | --- |
+| 我的 → 我的订单 | 列表 4 笔、6 个状态 tab、`共 4 笔订单 · 第 1/1 页`；每行「查看详情 / 取消订单 / 去支付」按状态变化 |
+| 去支付 | `确认支付` 弹层：线路、日期、人数、应付 `¥5798.00`、微信/支付宝/余额三通道、`支付后名额立即锁定，15 分钟内未支付订单将自动释放` |
+| 确认支付 | **成功态**：`支付成功 ¥5798.00`、订单号 33、交易号 `PAY-01M9AS26XQJYX3CE1JZ8SXKXXR`，列表该行立刻变「已支付 · 申请退款」 |
+| 申请退款 | 详情抽屉内「行程有变 / 人数调整 / 重复下单 / 其他原因 + 原因输入框」→ 提交后订单变「已退款」，详情显示 `退款 2026/12/8 20:08:40 · 行程有变` |
+| 失败态 | 先把订单 30 用接口取消，再在已打开的支付弹层点「确认支付」→ 弹层显示 `支付未完成 / 订单当前状态不允许支付 / 重新支付` |
+
+说明：本地模拟通道是**即时返回**的，"支付中"这一帧持续时间太短，截图只能落在成功态；该分支代码在 `PaySheet`（`state='paying'` 时按钮 loading、禁止重复点击），失败态由后端 409 真实驱动。
+
+截图：`docs/reports/s1-evidence/01-orders-list.png`、`02-pay-confirm.png`、`03-pay-success.png`、`05-pay-failure.png`
+
+![订单列表](s1-evidence/01-orders-list.png)
+![确认支付](s1-evidence/02-pay-confirm.png)
+![支付成功](s1-evidence/03-pay-success.png)
+![支付失败](s1-evidence/05-pay-failure.png)
+
+#### C-3 ExportModal 三个真实动作（原表格第 2 条）
+
+| 动作 | 实测结果 |
+| --- | --- |
+| 复制长文 | 点击后系统剪贴板拿到 **1531 字** Markdown（`Get-Clipboard` 核对，开头为 `# 🧳 【云南5天4晚方案】`） |
+| 下载 .md | `C:\Users\asus\Downloads\云南5天4晚方案.md`，**3150 字节**，落盘时间 20:09:08 |
+| 打印版 | 点击后弹出浏览器**打印预览**（原生打印对话框，观察接口因此超时后按 Esc 关闭）——说明 `window.print()` 真实触发 |
+| 后端落库 | `POST /v1/itineraries/:id/export`：`WECHAT_LONG_TEXT` → `export_record_id=4`（1115 字）；`PRINT` → `id=5`（1199 字）；`export_record` 总数 5 |
+
+截图：`docs/reports/s1-evidence/04-export-modal.png`
+
+![导出弹层](s1-evidence/04-export-modal.png)
+
+#### C-4 仍然只有"边界"，不再算未验证
+
+1. **未接真实资金通道**：`channel` 只做记录，支付成功由本地状态机直接置 `PAID`；接微信/支付宝只需把流水写入换成「预下单 + 回调验签」，`payment_record` 与状态机不用改。
+2. **退款是同步完成**：没有接渠道异步退款回调，真实接入应拆成 `REFUNDING → REFUNDED` 两段。
+
+#### 补验留下的测试数据（可随时清理）
+
+- 测试账号 `13900001234`（user_id=22，role TOURIST）；
+- 订单 `30`（已取消）、`31`（退款，接口幂等验证用）、`32`（已支付）、`33`（已退款，UI 验证用）；
+- `route_stock` 补了一行 `route_id=1 / 2026-12-28 / 40 位`（原库库存只建到 2026-11，未来日期无位可订）。
