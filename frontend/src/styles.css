@@ -758,6 +758,21 @@ body {
   cursor: default;
 }
 
+/* C 端订单卡片的「秒杀」来源标签：与 B 端 /platform/orders 的红 Tag 同语义 */
+.order-seckill-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f56565 0%, #c53030 100%);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  vertical-align: middle;
+}
+
 .seckill-zone-retry {
   margin-top: 6px;
   border: 1px solid #feb2b2;
