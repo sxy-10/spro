@@ -28,6 +28,9 @@ interface OrderRow {
   people_count?: number;
   amount: string;
   status: OrderStatus;
+  /** NORMAL / SECKILL：秒杀单在标题旁打「秒杀」标签，并显示秒杀单价 */
+  order_source?: 'NORMAL' | 'SECKILL' | string;
+  unit_price_rmb?: number | string | null;
   created_at?: string;
   payment_deadline?: string | null;
   remaining_seconds?: number | string | null;
@@ -375,7 +378,10 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
             {orders.map((order) => (
               <div key={order.order_id} className="order-card">
                 <div className="order-card-top">
-                  <div className="order-card-title">{routeTitle(order)}</div>
+                  <div className="order-card-title">
+                    {routeTitle(order)}
+                    {order.order_source === 'SECKILL' && <span className="order-seckill-tag">秒杀</span>}
+                  </div>
                   <span className={`order-status-badge ${displayStatus(order).toLowerCase()}`}>
                     {STATUS_LABEL[displayStatus(order)] ?? displayStatus(order)}
                   </span>
@@ -428,6 +434,17 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
               <div className="order-detail-body">
                 <div className="order-detail-row"><span>订单号</span><strong>{detail.order_id}</strong></div>
                 <div className="order-detail-row"><span>线路</span><strong>{routeTitle(detail)}</strong></div>
+                {detail.order_source === 'SECKILL' && (
+                  <div className="order-detail-row">
+                    <span>下单来源</span>
+                    <strong>
+                      秒杀
+                      {detail.unit_price_rmb !== null && detail.unit_price_rmb !== undefined
+                        ? ` · 秒杀价 ¥${detail.unit_price_rmb}/人`
+                        : ''}
+                    </strong>
+                  </div>
+                )}
                 <div className="order-detail-row"><span>出行日期</span><strong>{travelDay(detail.travel_date) || '—'}</strong></div>
                 <div className="order-detail-row"><span>出行人数</span><strong>{detail.people_count ?? 1} 人</strong></div>
                 <div className="order-detail-row"><span>联系手机</span><strong>{detail.contact_mobile ?? '—'}</strong></div>

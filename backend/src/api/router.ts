@@ -49,6 +49,7 @@ const routeFields = 'id,id AS route_id,product_no,title,destination,default_days
 const SEARCH_PAYLOAD_FIELDS = 'SELECT id,product_no,title,destination,description,style_tag,base_price_rmb,status,agency_id FROM travel_product WHERE id=?'
 const planFields = 'id,itinerary_no AS plan_id,title,status,version,days_count,start_date,end_date,total_budget_rmb,is_estimated,created_at';
 const orderFields = `id,id AS order_id,product_id AS route_id,DATE_FORMAT(travel_date,'%Y-%m-%d') AS travel_date,traveler_count AS people_count,total_amount AS amount,
+  IFNULL(order_source,'NORMAL') AS order_source,unit_price_rmb,
   CASE status WHEN 'PENDING' THEN 'CREATED' WHEN 'CANCELLED' THEN 'CANCELED' ELSE status END AS status,created_at,
   CASE WHEN status='PENDING' AND expires_at IS NOT NULL
        THEN DATE_FORMAT(expires_at,'%Y-%m-%dT%H:%i:%s.000Z') END AS payment_deadline,
