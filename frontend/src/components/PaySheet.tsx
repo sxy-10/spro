@@ -8,10 +8,12 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { payOrder, pollPaymentResult, type PaymentChannel, type PayOrderResult } from '../api';
+import { track } from '../lib/track';
 
 export interface PayableOrder {
   orderId: string;
   orderNo?: string;
+  routeId?: string;
   amount: string;
   title?: string;
 }
@@ -55,14 +57,14 @@ export const PaySheet: React.FC<PaySheetProps> = ({ isOpen, order, onClose, onPa
     if (stage === 'paying') return;
     setStage('paying');
     setErrorText('');
-    setProgress('正在向支付渠道发起扣款…');
+    setProgress('正在提交支付…');
     try {
       const paid = await payOrder(order.orderId, channel, idempotencyKey);
+      if (!paid.replayed && paid.status==='PAID' && order.routeId) track('order','PRODUCT',order.routeId,{action:'paid',source:'payment'});
       setResult(paid);
       // 支付接口已落库，这里再轮询几次，覆盖"渠道已扣款、订单状态还在提交中"的窗口
-      const polled = await pollPaymentResult(order.orderId, 8, 500, (attempt, max) => {
-        setProgress(`正在确认支付结果（${attempt}/${max}）…`);
-      });
+      setProgress('正在确认支付结果…');
+      const polled = await pollPaymentResult(order.orderId, 8, 500);
       setStage('success');
       setProgress('');
       onPaid?.(order.orderId);
@@ -99,7 +101,7 @@ export const PaySheet: React.FC<PaySheetProps> = ({ isOpen, order, onClose, onPa
               订单号 {order.orderNo ?? order.orderId}
               {result?.trade_no ? ` · 交易号 ${result.trade_no}` : ''}
             </div>
-            {result?.replayed && <div className="pay-state-hint">该笔支付已命中幂等重放，未重复扣款。</div>}
+            {result?.replayed && <div className="pay-state-hint">该订单已支付，无需再次付款。</div>}
             <button type="button" className="pay-primary-btn" onClick={onClose}>完成</button>
           </div>
         ) : stage === 'failed' ? (
@@ -155,7 +157,7 @@ export const PaySheet: React.FC<PaySheetProps> = ({ isOpen, order, onClose, onPa
               {stage === 'paying' ? '支付处理中…' : `确认支付 ¥${order.amount}`}
             </button>
             <p className="pay-sheet-footnote">
-              演示环境为本地模拟支付通道：状态机与幂等由后端真实执行，不对接真实资金。
+              这是演示支付，不会实际扣款。
             </p>
           </>
         )}

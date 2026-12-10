@@ -1,14 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChatMessageItem } from '../types';
-import { request } from '../api';
+import type { ChatMessageItem, DetailedItinerary } from '../types';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { ConsultChatScreen } from './ConsultChatScreen';
+import { ChatComposer } from './ChatComposer';
 import { Icon } from './Icon';
 
 interface ChatScreenProps {
   messages: ChatMessageItem[];
-  onSendMessage: (userText: string) => void;
+  onSendMessage: (userText: string,attachments:string[],attachmentNames:string[]) => Promise<boolean>;
+  onStop:()=>void;
+  chatError:string;
   onResetChat?: () => void;
-  onOpenItineraryClick: () => void;
+  onOpenItineraryClick: (plan: DetailedItinerary) => void;
   onExperienceJudgeClick: () => void;
   isLoading?: boolean;
   user?: any;
@@ -20,7 +24,7 @@ interface ChatScreenProps {
 
 export const ChatScreen: React.FC<ChatScreenProps> = ({
   messages,
-  onSendMessage,
+  onSendMessage,onStop,chatError,
   onResetChat,
   onOpenItineraryClick,
   onExperienceJudgeClick,
@@ -31,40 +35,21 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   planSummary
 }) => {
   const [inputText, setInputText] = useState('');
+
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const lastMessageRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<'ai' | 'consult'>(initialMode);
 
-  // DeepSeek 状态（服务端统一托管）
-  const [deepseekStatus, setDeepseekStatus] = useState<{ configured: boolean; model: string; base_url?: string } | null>(null);
-
-  // 获取大模型连接状态
   useEffect(() => {
-    let active = true;
-    request<{ configured: boolean; model: string; base_url: string }>('/ai/status')
-      .then((data) => {
-        if (active) setDeepseekStatus(data);
-      })
-      .catch(() => {
-        if (active) setDeepseekStatus(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // 消息更新或生成中时自动滚动到底部
-  useEffect(() => {
-    if (scrollAreaRef.current) {
-      scrollAreaRef.current.scrollTop = scrollAreaRef.current.scrollHeight;
+    const area = scrollAreaRef.current;
+    const lastMessage = lastMessageRef.current;
+    if (!area) return;
+    if (lastMessage && !isLoading && lastMessage.offsetHeight > area.clientHeight) {
+      area.scrollTop += lastMessage.getBoundingClientRect().top - area.getBoundingClientRect().top - 8;
+    } else {
+      area.scrollTop = area.scrollHeight;
     }
-  }, [messages, isLoading]);
-
-  const handleSubmit = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!inputText.trim() || isLoading) return;
-    onSendMessage(inputText.trim());
-    setInputText('');
-  };
+  }, [messages, isLoading, mode]);
 
   const handleQuickPrompt = (promptText: string) => {
     setInputText(promptText);
@@ -79,8 +64,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           className={`agent-mode-btn ${mode === 'ai' ? 'active' : ''}`}
           onClick={() => setMode('ai')}
         >
-          <Icon name="shield" size={16} className="mode-btn-icon" />
-          <span>AI 行程判官</span>
+          <Icon name="sparkles" size={16} className="mode-btn-icon" />
+          <span>旅行助手</span>
         </button>
         <button
           type="button"
@@ -88,8 +73,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onClick={() => setMode('consult')}
         >
           <Icon name="headset" size={16} className="mode-btn-icon" />
-          <span>人工专属顾问</span>
-          <span className="live-online-dot" title="WebSocket 实时在线" />
+          <span>人工顾问</span>
         </button>
       </div>
 
@@ -102,52 +86,30 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         />
       ) : (
         <>
-          {/* 顶部导航 */}
-          <div className="chat-top-navbar">
-            <button
-              type="button"
-              className="nav-icon-button"
-              aria-label="重置新对话"
-              title="开启新对话"
-              onClick={onResetChat}
-            >
-              <Icon name="close" size={20} />
+          <div className="chat-top-navbar" aria-label="对话操作">
+            <button type="button" className="chat-toolbar-button" disabled={isLoading} onClick={onResetChat}>
+              <Icon name="plus" size={16} /> 新对话
             </button>
-
-            <div className="nav-chat-title">新对话</div>
-
-            <div className="nav-right-actions">
-              <div
-                className="btn-deepseek-badge"
-                title={deepseekStatus?.configured ? `DeepSeek 已就绪 (${deepseekStatus.model})` : 'AI 智能体服务'}
-              >
-                <span style={{ color: deepseekStatus?.configured ? '#216e39' : '#88998c' }}>●</span>
-                <span>{deepseekStatus?.configured ? 'DeepSeek 在线' : '本地规则引擎'}</span>
-              </div>
-              <button type="button" className="nav-icon-button" aria-label="更多">
-                <Icon name="more" size={18} />
-              </button>
-            </div>
           </div>
 
           {/* 聊天内容可滚动流 */}
           <div className="chat-scroll-area" ref={scrollAreaRef}>
             {/* 欢迎与新手引导卡片 */}
-            <div className="chat-welcome-box">
+            {messages.length === 0 && <div className="chat-welcome-box">
               <h2 className="welcome-main-heading">想去哪里？</h2>
               <p className="welcome-description">我可以帮你发掘附近灵感、活动、路线</p>
 
               {/* 行程判官体验胶囊条 */}
               <div className="judge-experience-banner">
                 <div className="banner-left-info">
-                  已有行程初稿？体验「行程判官」功能，帮你检查是否有硬伤
+                  看看旅行助手怎样检查一份示例行程
                 </div>
                 <button
                   type="button"
                   className="btn-experience-pill"
                   onClick={onExperienceJudgeClick}
                 >
-                  体验
+                  试用行程检查
                 </button>
               </div>
 
@@ -166,7 +128,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   className="quick-suggestion-item"
                   onClick={() => handleQuickPrompt('帮我解析行程/地点：昆明翠湖-大理洱海-丽江雪山路线合理度')}
                 >
-                  <span>帮我解析行程/地点</span>
+                  <span>帮我看看这些地点怎么安排</span>
                   <Icon name="arrow-right" size={14} className="corner-arrow-icon" />
                 </button>
                 <button
@@ -174,59 +136,52 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   className="quick-suggestion-item highlight-consult"
                   onClick={() => setMode('consult')}
                 >
-                  <span><Icon name="headset" size={15} /> 连线人工顾问（定制与秒杀答疑）</span>
+                  <span><Icon name="headset" size={15} /> 咨询人工顾问</span>
                   <Icon name="arrow-right" size={14} className="corner-arrow-icon" />
                 </button>
               </div>
-            </div>
+            </div>}
 
             {/* 消息对话渲染 */}
             <div className="chat-messages-thread">
-              {messages.map((item) => (
+              {messages.map((item, index) => (
                 <div
                   key={item.id}
+                  ref={index === messages.length - 1 ? lastMessageRef : undefined}
                   className={`chat-bubble-row ${item.sender === 'user' ? 'bubble-row-user' : 'bubble-row-agent'}`}
                 >
                   {item.sender === 'user' ? (
                     <div className="bubble-user-content">
                       {item.content}
+                      {item.attachmentNames?.length ? <ul className="chat-sent-attachments" aria-label="附件">
+                        {item.attachmentNames.map((name,index)=><li key={index}>{name}</li>)}
+                      </ul> : null}
                       {item.createdAt && <div className="chat-bubble-timestamp">{item.createdAt}</div>}
                     </div>
                   ) : (
                     <div className="bubble-agent-card">
-                      {/* 语义解析大标签 */}
-                      {item.semanticTags && item.semanticTags.length > 0 && (
-                        <div className="agent-semantic-badge">
-                          {item.semanticTags.map((tagText, idx) => (
-                            <span key={idx} className="badge-purple-text">{tagText}</span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* 工具与API触发标签网格 */}
-                      {item.toolTags && item.toolTags.length > 0 && (
-                        <div className="agent-tool-chips-grid">
-                          {item.toolTags.map((toolText, idx) => (
-                            <span key={idx} className="tool-chip-item">
-                              {toolText}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* 智能体核心回复文字 */}
                       <div className="agent-text-body">
-                        {item.content}
+                        <Markdown
+                          remarkPlugins={[remarkGfm]}
+                          skipHtml
+                          disallowedElements={['img', 'input']}
+                          components={{
+                            table: ({ children }) => <div className="agent-table-wrap"><table>{children}</table></div>
+                          }}
+                        >
+                          {item.content}
+                        </Markdown>
                       </div>
 
                       {item.createdAt && <div className="chat-bubble-timestamp" style={{ color: '#8d9f93' }}>{item.createdAt}</div>}
 
                       {/* 行程附言链接 */}
-                      {item.showItineraryLink && (
-                        <div className="agent-itinerary-footer-link" onClick={onOpenItineraryClick}>
-                          <span className="circle-plus-symbol">⊕</span>
-                          <span className="link-title-text">行程附言（点击查阅完整排期方案）</span>
-                        </div>
+                      {item.itinerary && (
+                        <button type="button" className="agent-itinerary-footer-link" onClick={() => {
+                          if (item.itinerary) onOpenItineraryClick(item.itinerary);
+                        }}>
+                          查看并保存行程 <Icon name="arrow-right" size={14} />
+                        </button>
                       )}
                     </div>
                   )}
@@ -237,41 +192,15 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 <div className="chat-bubble-row bubble-row-agent">
                   <div className="bubble-agent-card loading-card">
                     <span className="spinner-dot"></span>
-                    <span>智能体正在调用 DeepSeek 大模型、天气与判官引擎计算排期...</span>
+                    <span>正在准备回复…</span>
                   </div>
                 </div>
               )}
             </div>
           </div>
 
-          {/* 底部输入框 */}
-          <div className="chat-input-sticky-bottom">
-            <form className="input-control-row" onSubmit={handleSubmit}>
-              <button type="button" className="btn-input-addon" aria-label="添加附件">
-                <Icon name="plus" size={18} />
-              </button>
-              <div className="input-field-wrapper">
-                <input
-                  type="text"
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  placeholder="发消息或按住说话"
-                  className="chat-text-input"
-                />
-                <button type="button" className="btn-mic-icon" aria-label="语音输入">
-                  <Icon name="mic" size={18} />
-                </button>
-              </div>
-              {inputText.trim() && (
-                <button type="submit" className="btn-chat-send" disabled={isLoading}>
-                  <Icon name="send" size={15} /> 发送
-                </button>
-              )}
-            </form>
-            <div className="chat-disclaimer-text">
-              内容由 AI 生成，实时工具网络驱动
-            </div>
-          </div>
+          {chatError && <p role="status">{chatError}</p>}
+          <ChatComposer value={inputText} setValue={setInputText} loading={isLoading} loggedIn={Boolean(user)} onOpenLogin={onOpenLogin} onStop={onStop} onSend={onSendMessage} />
         </>
       )}
     </div>

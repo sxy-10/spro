@@ -44,7 +44,7 @@ export async function send(
     [conversationId, senderId]
   );
   if (!conversations.length) throw new ApiError(404, 20016, '会话不存在或无权访问');
-
+//会话加锁查重
   const [existing] = await conn.query<RowDataPacket[]>(
     'SELECT id, conversation_id, seq, content_type, content, status, created_at FROM im_message WHERE sender_id=? AND client_msg_id=?',
     [senderId, clientMsgId]
@@ -65,7 +65,7 @@ export async function send(
       created_at: existing[0].created_at
     };
   }
-
+//分配序号并写入
   const seq = Number(conversations[0].last_message_seq) + 1;
   const [result] = await conn.query<ResultSetHeader>(
     `INSERT INTO im_message (conversation_id,sender_id,seq,client_msg_id,content_type,content,status)

@@ -1,6 +1,15 @@
 apply plugin: 'com.android.application'
 
+def mapAssets = layout.buildDirectory.dir('generated/mapConfig/assets')
+def generateMapConfig = tasks.register('generateMapConfig', Exec) {
+    outputs.dir(mapAssets)
+    outputs.upToDateWhen { false } // Also pick up environment changes from the launching shell.
+    commandLine 'node', rootProject.file('generate-map-config.mjs').absolutePath, mapAssets.get().asFile.absolutePath
+}
+tasks.named('preBuild').configure { dependsOn(generateMapConfig) }
+
 android {
+    sourceSets.main.assets.srcDir(mapAssets)
     namespace = "com.travel.agent.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {

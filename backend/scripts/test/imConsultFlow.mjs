@@ -89,6 +89,43 @@ const run = async () => {
   const queue = await get('/im/agent/queue?scope=pool&size=20', staffToken);
   const ids = (queue.body?.data?.list ?? []).map((row) => String(row.conversation_id));
   console.log('⑥ 客服待接入池:', queue.status, 'pool total =', queue.body?.data?.total, '| 含本次会话 =', ids.includes(String(convId)) ? '✅' : '❌');
+
+  /*
+   * ⑦ 降级通道（WS 不可用时 ws.ts 走 HTTP POST /im/messages）必须自带 HMAC 签名。
+   *
+   * 这条守的是一个真实踩过的坑：ws.ts 的 sendViaHttpFallback 早期只发了
+   * Idempotency-Key + Authorization，没有 X-Timestamp / X-Nonce / X-Signature。
+   * 后端 core.write() 对登录态写请求强制验签，于是降级通道 100% 返回
+   * 400「参数为空、格式错误或超出允许范围」——报错完全指不到"缺签名"，
+   * 表现为 App 在网络差时所有消息都发送失败。
+   */
+  const fallbackBody = {
+    conversation_id: String(convId),
+    client_msg_id: `cmsg_fallback_${Date.now()}`,
+    content: '【联调】降级通道自检'
+  };
+  const unsigned = await fetch(`${API}/im/messages`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${touristToken}`,
+      'Idempotency-Key': randomId()
+    },
+    body: JSON.stringify(fallbackBody)
+  });
+  console.log('⑦ 降级通道(不带签名):', unsigned.status, unsigned.status === 400 ? '✅ 按预期被拒' : '⚠️ 期望 400');
+
+  const signed = await post('/im/messages', fallbackBody, touristToken);
+  console.log('⑦ 降级通道(带签名):', signed.status, signed.status === 201 ? '✅ 可用' : '❌');
+
+  /*
+   * ⑧ 客户端三板斧之"重发沿用同一 clientMsgId"：必须回同一个 seq，不能重复落库。
+   * 否则用户点一次重发就多出一条重复气泡。
+   */
+  const resent = await post('/im/messages', fallbackBody, touristToken);
+  const sameSeq = Number(resent.body?.data?.seq) === Number(signed.body?.data?.seq);
+  console.log('⑧ 重发同 clientMsgId:', resent.status, 'seq =', resent.body?.data?.seq, sameSeq ? '✅ 幂等未重复落库' : '❌ seq 变了');
 };
 
 run().catch((error) => console.error('联调脚本异常:', error));

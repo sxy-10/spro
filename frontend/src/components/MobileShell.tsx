@@ -37,7 +37,7 @@ export const MobileShell: React.FC<MobileShellProps> = ({
             <div className="screen-guard-icon" aria-hidden="true"><Icon name="lock" size={30} /></div>
             <h3 className="screen-guard-title">暂无访问权限</h3>
             <p className="screen-guard-desc">
-              当前账号的菜单权限不包含此页面。若权限刚刚调整过，刷新页面或切回前台即可重新加载菜单。
+              当前账号无法打开这页。
             </p>
             {onBlockedScreen && (
               <button type="button" className="screen-guard-back-btn" onClick={onBlockedScreen}>

@@ -1,0 +1,2 @@
+ALTER TABLE user_subscription
+  MODIFY COLUMN topic_type ENUM('PRODUCT','CITY','SECKILL','POI') NOT NULL;

@@ -49,7 +49,7 @@ export function ResetPasswordScreen({ onBack, onSuccess, initialMobile = '' }: R
       const result = await sendSmsCode(mobile, 'reset');
       setHint(
         result.devCode
-          ? `开发环境未接短信通道，本次验证码：${result.devCode}（5 分钟内有效）`
+          ? `测试验证码：${result.devCode}（5 分钟内有效）`
           : result.hint ?? '验证码已发送，请查收短信'
       );
       countdown.start();

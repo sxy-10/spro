@@ -2,7 +2,7 @@ import { ResultSetHeader } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
 import type { Pool, PoolConnection } from 'mysql2/promise';
 
-export type NotificationCategory = 'ORDER' | 'SECKILL' | 'PAYMENT' | 'REFUND' | 'SYSTEM';
+export type NotificationCategory = 'ORDER' | 'SECKILL' | 'PAYMENT' | 'REFUND' | 'SYSTEM' | 'IM';
 
 export interface NotificationInput {
   userId: number;

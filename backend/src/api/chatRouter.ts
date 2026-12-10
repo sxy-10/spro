@@ -9,6 +9,21 @@ export const chatRouter = Router();
 
 const messageInput = z.object({ content: z.string().trim().min(1).max(2000) }).strict();
 
+chatRouter.post('/sessions/:id/feedback', requirePermission('chat:message:add'), run(async (req,res) => {
+  const sessionId=id.parse(req.params.id);
+  const input=z.object({helpful:z.boolean()}).strict().parse(req.body);
+  await write(req,res,async conn=>{
+    const [[target]]=await conn.query<RowDataPacket[]>(`
+      SELECT m.id FROM chat_message m JOIN chat_session s ON s.id=m.session_id
+       WHERE s.id=? AND s.user_id=? AND m.sender IN ('AGENT','ASSISTANT') ORDER BY m.id DESC LIMIT 1`,
+    [sessionId,res.locals.user.id]);
+    if (!target) throw new ApiError(404,20016,'没有可反馈的回复');
+    await conn.query(`INSERT INTO chat_feedback(message_id,helpful) VALUES (?,?)
+      ON DUPLICATE KEY UPDATE helpful=VALUES(helpful),updated_at=UTC_TIMESTAMP()`,[target.id,input.helpful]);
+    return {data:{helpful:input.helpful}};
+  });
+}));
+
 chatRouter.get('/sessions', requirePermission('chat:session:query'), run(async (req, res) => {
   const pagination = page(req.query, ['last_active_at', 'created_at']);
   const where = 'FROM chat_session WHERE user_id = ? AND status = \'ACTIVE\'';
@@ -29,7 +44,7 @@ chatRouter.get('/sessions/:id/messages', requirePermission('chat:message:query')
   );
   if (!sessions.length) throw new ApiError(404, 20016, '会话不存在');
 
-  const pagination = page({ ...req.query, sort: 'created_at' }, ['created_at']);
+  const pagination = page({ ...req.query, sort: req.query.sort ?? 'created_at' }, ['created_at']);
   const where = 'FROM chat_message WHERE session_id = ?';
   reply(res, await list(
     pool,

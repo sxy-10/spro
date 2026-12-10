@@ -34,6 +34,7 @@ const DB_PASSWORD = process.env.DB_PASSWORD || '';
 const cliDb = process.argv.find((arg) => arg.startsWith('--db='));
 const DB_NAME = cliDb ? cliDb.slice('--db='.length) : process.env.DB_NAME || 'travel_agent_db';
 const FORCE = process.argv.includes('--force');
+const USER_CENTER_ONLY = process.argv.includes('--user-center');
 
 /** 从当前工作目录（backend/）或仓库根目录定位 database/ */
 const resolveScriptDir = (): string => {
@@ -76,12 +77,6 @@ const FILES = [
   '20_order_user_permissions.sql',
   // S1 补：退款审批（REFUNDING 中间态 + 审批人/时间/备注字段）
   '21_refund_approval.sql',
-  // S1：秒杀活动字段 + 权限 + 三端口径（order_source / unit_price）
-  '22_seckill_activity.sql',
-  // S1：用户通知表（订单/支付/退款/秒杀事件统一入口）
-  '23_notification.sql',
-  // S1：智能体附件表（先上传、发送时回填 message_id）
-  '24_chat_attachment.sql',
 ];
 // 03_sample_queries.sql 为只读样例查询，不在迁移序列中
 
@@ -554,6 +549,17 @@ const run = async () => {
   });
 
   try {
+    if (USER_CENTER_ONLY) {
+      await conn.query('USE ??', [DB_NAME]);
+      for (const table of ['sys_user', 'sys_role', 'sys_permission', 'sys_role_permission', 'user_favorite', 'tour_order', 'chat_message']) {
+        if (!(await tableExists(conn, table))) throw new Error(`S2 requires the existing ${table} table`);
+      }
+      await ensureLedger(conn);
+      await applyFile(conn, '23_notification.sql');
+      await applyFile(conn, '26_user_center.sql');
+      await applyFile(conn, '27_place_subscriptions.sql');
+      return;
+    }
     const collation = process.env.DB_COMPAT_COLLATION === '0' ? 'utf8mb4_0900_ai_ci' : 'utf8mb4_general_ci';
     await conn.query(`CREATE DATABASE IF NOT EXISTS ?? DEFAULT CHARACTER SET utf8mb4 COLLATE ${collation}`, [
       DB_NAME,
@@ -590,6 +596,12 @@ const run = async () => {
     await apply15SeckillWindow(conn); // 秒杀时间窗列，依赖 09 的 route_stock
     await applyFile(conn, '16_fix_seckill_enabled.sql'); // 依赖 15 的 seckill_start_at / seckill_end_at
     await applyFile(conn, '17_search_sync.sql'); // 搜索 outbox / 日志 / 压测 / 同步状态
+    // 22 的演示场次写入依赖 09 的 version 和 15 的秒杀时间窗。
+    await applyFile(conn, '22_seckill_activity.sql');
+    await applyFile(conn, '23_notification.sql');
+    await applyFile(conn, '24_chat_attachment.sql');
+    await applyFile(conn, '26_user_center.sql');
+    await applyFile(conn, '27_place_subscriptions.sql');
 
     const [tables] = await conn.query<mysql.RowDataPacket[]>(
       'SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ?',

@@ -134,14 +134,14 @@ export async function pollPaymentResult(
 }
 
 /**
- * 行程导出落库：POST /itineraries/:id/export
+ * 个人行程导出落库：POST /users/me/plans/:id/export
  * 返回的 formatted_content 与写入 export_record 的 content 是同一份文本。
  */
 export const exportItinerary = (
   planId: string,
   format: 'WECHAT_LONG_TEXT' | 'PRINT' = 'WECHAT_LONG_TEXT'
 ): Promise<{ export_record_id: string; plan_id: string; format: string; formatted_content: string }> =>
-  httpRequest(`/itineraries/${planId}/export`, 'POST', { format });
+  httpRequest(`/users/me/plans/${planId}/export`, 'POST', { format });
 
 /* ============================================================================
  * 财务对账（B 端 / P 端，只读）

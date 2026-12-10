@@ -169,7 +169,7 @@ export async function request(path, method = 'GET', body, options) {
   const send = async () => {
     await doSign();
     const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-      ? AbortSignal.timeout(cfg.timeoutMs)
+      ? AbortSignal.timeout(opts.timeoutMs ?? cfg.timeoutMs)
       : undefined;
     // 调用方传了 signal（用户点停止/页面卸载）时，与超时信号合并，任一触发都中止请求。
     const signal = opts.signal && timeoutSignal

@@ -10,6 +10,7 @@ import { pool } from '../db/connection.js';
 import { getRedis, redisKey } from '../db/redis.js';
 import { IM_STREAM } from './producer.js';
 import { logEvent } from '../im/protocol.js';
+import { notifyUserQuietly } from '../api/notifications.js';
 
 const GROUP_NAME = 'im-notify-group';
 const CONSUMER_NAME = `im-notify-${process.pid}`;
@@ -19,12 +20,13 @@ const BATCH = 50;
 let running = false;
 
 /** 会话所有参与者中，当前不在线（Redis 在线 hash 不存在）的用户 id 列表 */
-async function offlineParticipants(convId: number): Promise<number[]> {
+async function offlineParticipants(convId: number, seq: number): Promise<number[]> {
   const [rows] = await pool.query<import('mysql2/promise').RowDataPacket[]>(
     `SELECT p.user_id AS userId
        FROM im_participant p
-      WHERE p.conversation_id=?`,
-    [convId]
+       JOIN im_message m ON m.conversation_id=p.conversation_id AND m.seq=?
+      WHERE p.conversation_id=? AND p.user_id<>m.sender_id`,
+    [seq,convId]
   );
   const redis = getRedis();
   if (!redis) return []; // Redis 不可用时安静降级，不堆死信
@@ -63,9 +65,14 @@ export function startImNotifyConsumer(): () => void {
           for (let i = 0; i < fields.length; i += 2) map[fields[i]] = fields[i + 1];
           const convId = Number(map.convId);
           try {
-            const users = await offlineParticipants(convId);
+            const seq = Number(map.seq);
+            const users = await offlineParticipants(convId,seq);
             for (const uid of users) {
               await redis.incr(redisKey(`im:offline:${uid}`));
+              await notifyUserQuietly({
+                userId:uid, category:'IM', title:'收到新的咨询消息',
+                content:'打开人工咨询查看新消息。', bizNo:String(convId), eventKey:`im:${convId}:${seq}:${uid}`
+              });
             }
             logEvent('im.notify.consumed', { convId, offline: users.length });
           } catch (err) {

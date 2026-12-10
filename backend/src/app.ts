@@ -54,6 +54,7 @@ app.use(cors({
   exposedHeaders: ['X-Trace-Id', 'Retry-After'],
 }));
 app.use(compression());
+app.use(['/v1/ai/replan','/v1/plans/snapshot','/v1/users/me/plans'],express.json({limit:'256kb',strict:true}));
 app.use(express.json({ limit: '64kb', strict: true }));
 app.use((req, _res, next) => {
   // S1：智能体附件上传走 multipart，不能按 JSON 拦截；由路由内的 raw 解析器处理。
@@ -71,6 +72,7 @@ app.use(requestLoggingMiddleware);
 
 // S1：智能体附件落盘后的只读访问。文件名是随机 UUID，不暴露用户信息。
 const uploadRoot = path.join(__dirname, '../uploads');
+app.use('/uploads/ai', (_req, res) => { res.sendStatus(404); });
 app.use('/uploads', express.static(path.join(uploadRoot), { maxAge: '1h', fallthrough: true }));
 /**
  * 阶段六新增：队列与 Redis 的可观测性接口。

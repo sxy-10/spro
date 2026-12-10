@@ -1,0 +1,1 @@
+import{a,t as i}from"./index-D42bikAd.js";function n(t,r){return a("/favorites","POST",{target_type:t,target_id:r}).then(e=>(i("favorite",t,r),e))}function s(t,r){return a("/subscriptions","POST",{topic_type:t,target_id:r})}export{n as a,s as b};

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { request } from '../api';
 import { SeckillZone } from './SeckillZone';
 import { BookingRouteSelect } from './BookingRouteSelect';
+import { InterestActions } from './InterestActions';
+import { track } from '../lib/track';
 import { PaySheet, type PayableOrder } from './PaySheet';
 import { Icon } from './Icon';
 
@@ -81,7 +83,7 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
     } catch {
       // 详情取不到时用回执金额兜底；两者都没有就让用户去「我的订单」确认
     }
-    setPayTarget({ orderId, orderNo: orderId, amount: amount || '—', title });
+    setPayTarget({ orderId, orderNo: orderId, routeId, amount: amount || '—', title });
   };
 
   const book = async () => {
@@ -99,6 +101,7 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
         people_count: people,
         contact_mobile: mobile
       });
+      track('order','PRODUCT',routeId,{action:'create',source:'booking'});
       setMessage({
         type: 'success',
         text: `🎉 订单 #${order.order_id} 创建成功，金额 ¥${order.amount}，请在 15 分钟内完成支付。`
@@ -181,9 +184,12 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
                   routes={routes}
                   value={routeId}
                   disabled={busy}
-                  onChange={(nextRouteId) => setRouteId(nextRouteId)}
+                  onChange={(nextRouteId) => {setRouteId(nextRouteId);track('click','PRODUCT',nextRouteId,{source:'booking'});}}
                 />
               </div>
+              {selectedRoute && <InterestActions key={routeId}
+                favorite={{type:'PRODUCT',id:routeId,label:'收藏线路'}}
+                subscription={{type:'PRODUCT',id:routeId,label:'订阅线路'}} onOpenLogin={onOpenLogin} />}
             </div>
 
             <div className="booking-row-2col">
@@ -323,7 +329,7 @@ export function BookingScreen({ defaultMobile = '', isLoggedIn = true, onOpenLog
               onSuccess={(orderId) => {
                 setMessage({
                   type: 'success',
-                  text: `🎉 秒杀成功！订单 #${orderId} 已由 Redis 削峰队列落库生成，请尽快完成支付！`
+                  text: `抢购成功！请在「我的订单」查看订单 #${orderId} 并完成支付。`
                 });
                 void openPayForOrder(String(orderId));
               }}

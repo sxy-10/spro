@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { request, isLoggedIn, logout, exportItinerary } from './api';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { request, isLoggedIn, logout } from './api';
 import { useSession } from './hooks/useAuth';
 import { restoreSession } from './lib/auth';
 import { LoginScreen } from './components/LoginScreen';
@@ -10,10 +10,6 @@ import {
 } from './types';
 import {
   defaultPrototypeItinerary,
-  cologne1DayItinerary,
-  defaultChatMessages,
-  defaultExploreMapPins,
-  defaultExploreCollections
 } from './mockData';
 import { MobileShell } from './components/MobileShell';
 import { TabBar } from './components/TabBar';
@@ -21,9 +17,21 @@ import { Icon } from './components/Icon';
 import { ExportModal } from './components/ExportModal';
 import { deriveAllowedScreens, deriveVisibleTabs, isScreenAllowed } from './lib/menuTabs';
 import { refreshPermissions, watchPermissionChanges } from './lib/permissionSync';
+import { track } from './lib/track';
+import { ItineraryListScreen } from './components/ItineraryListScreen';
+import { displayPlan, isExamplePlan, localPlanText, readLocalPlans, saveLocalPlan } from './lib/itineraries';
+
+const guestChatKey = 'travel_guest_chat_v1';
+function readGuestChat(): ChatMessageItem[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(guestChatKey) || '[]');
+    return Array.isArray(value) ? value.slice(-100).filter(row => typeof row?.content === 'string' && ['user','agent'].includes(row.sender)) : [];
+  } catch { return []; }
+}
 
 const PlanScreen = lazy(() => import('./components/PlanScreen').then(module => ({ default: module.PlanScreen })));
 const ChatScreen = lazy(() => import('./components/ChatScreen').then(module => ({ default: module.ChatScreen })));
+const NotificationsScreen = lazy(() => import('./components/NotificationsScreen').then(module => ({ default: module.NotificationsScreen })));
 const ItineraryScreen = lazy(() => import('./components/ItineraryScreen').then(module => ({ default: module.ItineraryScreen })));
 const ExploreScreen = lazy(() => import('./components/ExploreScreen').then(module => ({ default: module.ExploreScreen })));
 const ConsultChatScreen = lazy(() => import('./components/ConsultChatScreen').then(module => ({ default: module.ConsultChatScreen })));
@@ -78,8 +86,16 @@ export default function App() {
   
   // 方案数据
   const [itinerary, setItinerary] = useState<DetailedItinerary>(defaultPrototypeItinerary);
+  const [latestDraft,setLatestDraft]=useState<DetailedItinerary|null>(null);
+  const [itineraryDetail,setItineraryDetail]=useState(false);
+  const [serverPlan,setServerPlan]=useState<{id:string;version:number}|null>(null);
+  const [guestPlans,setGuestPlans]=useState(readLocalPlans);
+  const [listNotice,setListNotice]=useState('');
+  const [planNotice,setPlanNotice]=useState('');
+  const [savingPlan,setSavingPlan]=useState(false);
+  const planOperation=useRef<AbortController|null>(null);
   // 消息数据
-  const [messages, setMessages] = useState<ChatMessageItem[]>(defaultChatMessages);
+  const [messages, setMessages] = useState<ChatMessageItem[]>(readGuestChat);
   // 会话 ID 由后端 /ai/chat 首次返回，后续消息带上它才能接着同一会话落库。
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
   // 智能体生成中状态
@@ -90,7 +106,7 @@ export default function App() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportContent, setExportContent] = useState('');
   // S1：导出溯源（是否真落库、落了哪条记录、哪个方案）
-  const [exportMeta, setExportMeta] = useState<{ planId?: string; recordId?: string; title?: string }>({});
+  const [exportMeta, setExportMeta] = useState<{ planId?: string; title?: string }>({});
 
   /**
    * 进入【智能体】页时默认落在哪个模式。
@@ -100,255 +116,189 @@ export default function App() {
    */
   const [agentInitialMode, setAgentInitialMode] = useState<'ai' | 'consult'>('ai');
 
-  // 处理用户在对话页发送需求
-  const handleSendMessage = async (userText: string) => {
-    const newUserMessage: ChatMessageItem = {
-      id: `user_${Date.now()}`,
-      sender: 'user',
-      content: userText,
-      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    setMessages((prev) => [...prev, newUserMessage]);
-    setIsGenerating(true);
+  const activeChat = useRef<AbortController | null>(null);
+  const sessionOwner = session.user?.user_id ? String(session.user.user_id) : '';
+  const [chatError,setChatError]=useState('');
 
+  function stopChat() { activeChat.current?.abort(); }
+
+  async function loadChatSessions(signal?:AbortSignal) {
+    const result=await request<{list:Array<{session_id:string;title:string}>}>('/chat/sessions?sort=-last_active_at&size=30','GET',undefined,{signal});
+    return result.list;
+  }
+
+  async function loadChat(id:string, signal?:AbortSignal) {
+    const result=await request<{list:Array<{message_id:string;sender:string;content:string;created_at:string}>}>(
+      `/chat/sessions/${id}/messages?sort=-created_at&size=100`,'GET',undefined,{signal});
+    if (signal?.aborted || activeChat.current) return;
+    setMessages([...result.list].reverse().map(row=>({
+      id:row.message_id,sender:row.sender==='USER' ? 'user' : 'agent',content:row.content,
+      createdAt:new Date(row.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
+    })));
+    setChatSessionId(id);setChatError('');
+  }
+
+  useEffect(()=>{
+    const controller=new AbortController();
+    stopChat();
+    setChatSessionId(null);setChatError('');
+    if (!sessionOwner) {setMessages(readGuestChat());return;}
+    setMessages([]);
+    void loadChatSessions(controller.signal).then(list=>{
+      if (list[0] && !controller.signal.aborted && !activeChat.current) return loadChat(list[0].session_id,controller.signal);
+    }).catch(()=>{if(!controller.signal.aborted)setChatError('会话记录加载失败，可以继续发起新对话。');});
+    return ()=>controller.abort();
+  },[sessionOwner]);
+
+  async function handleSendMessage(userText:string, attachments:string[]=[], attachmentNames:string[]=[]):Promise<boolean> {
+    if (activeChat.current || !userText.trim()) return false;
+    const controller=new AbortController();
+    activeChat.current=controller;
+    const time=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    const userMessage:ChatMessageItem={id:`user_${Date.now()}`,sender:'user',content:userText,attachmentNames,createdAt:time()};
+    setMessages(prev=>[...prev,userMessage]);setIsGenerating(true);setChatError('');
     try {
-      try {
-        const aiResponse = await request<{
-          reply: string;
-          session_id?: string;
-          semanticTags: string[];
-          toolTags: string[];
-          itinerary?: DetailedItinerary;
-          showItineraryLink?: boolean;
-        }>('/ai/chat', 'POST', {
-          message: userText,
-          session_id: chatSessionId || undefined,
-          history: messages.slice(-6).map((m) => ({ sender: m.sender, content: m.content })),
-        });
-
-        if (aiResponse?.session_id) {
-          setChatSessionId(aiResponse.session_id);
-        }
-
-        if (aiResponse?.itinerary) {
-          setItinerary(aiResponse.itinerary);
-        }
-
-        const newAgentMessage: ChatMessageItem = {
-          id: `agent_${Date.now()}`,
-          sender: 'agent',
-          semanticTags: aiResponse.semanticTags || ['智能语义解析'],
-          toolTags: aiResponse.toolTags || ['DeepSeek-V3 大模型驱动', '行程判官: 0硬伤路线最优'],
-          content: aiResponse.reply,
-          showItineraryLink: Boolean(aiResponse.showItineraryLink && (aiResponse.itinerary || itinerary)),
-          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setMessages((prev) => [...prev, newAgentMessage]);
-        return;
-      } catch {
-        // 当后端网络异常或接口不可达时，平滑降级到本地判官与推演模型
+      const result=await request<{reply:string;session_id?:string;itinerary?:DetailedItinerary}>('/ai/chat','POST',{
+        message:userText,session_id:chatSessionId || undefined,
+        history:messages.slice(-6).map(message=>({sender:message.sender,content:message.content})),
+        attachments:attachments.length ? attachments : undefined
+      },{signal:controller.signal});
+      if (controller.signal.aborted) return false;
+      if (result.session_id) setChatSessionId(result.session_id);
+      const draft=result.itinerary ? displayPlan({...result.itinerary,originRequest:userText}) : undefined;
+      if (draft) setLatestDraft(draft);
+      const reply:ChatMessageItem={
+        id:`agent_${Date.now()}`,sender:'agent',content:result.reply,createdAt:time(),
+        itinerary:draft
+      };
+      setMessages(prev=>[...prev,reply]);
+      if (!sessionOwner) {
+        try { localStorage.setItem(guestChatKey,JSON.stringify([...messages,userMessage,reply].slice(-100))); } catch {}
       }
-
-      // 若处于未登录游客端模式，执行智能体与行程判官的高保真推演，保障游客体验完整闭环
-      // 若处于未登录游客端模式，执行智能体与行程判官的高保真推演，保障游客体验完整闭环
-      if (!isLoggedIn()) {
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        let targetItinerary: DetailedItinerary = defaultPrototypeItinerary;
-        let replyContent = '主人，奴仆已全身心为您查、算、排完毕！已为您定制「云南5天4晚·慢调风花雪月」路线，全程不走回头路、无强制购物：';
-        let toolTags = ['昆明/大理天气API 21°C晴', '12306车次实时比价', '携程高分洱海海景客栈', '行程判官: 0硬伤路线最优'];
-
-        if (userText.includes('科隆') || userText.includes('不走回头路')) {
-          targetItinerary = cologne1DayItinerary;
-          replyContent = '主人，行程判官已为您完成科隆一日游单向动线规划！严格避免折返拉扯，全天顺路串联9大经典地点，步行与莱茵河畔步道无缝衔接：';
-          toolTags = ['莱茵大区气象微风18°C', 'DB德铁实时排班系统', '欧洲遗产地开放时序库', '行程判官: 0折返认证通过'];
-        } else if (userText.includes('判官') || userText.includes('把关') || userText.includes('审查') || userText.includes('硬伤')) {
-          targetItinerary = defaultPrototypeItinerary;
-          replyContent = '🛡️【行程判官】审查推演完毕：已为您排查路线硬伤（避开逆向拉扯与周三雪山维保闭馆）。现已生成「0硬伤合规优化方案」：';
-          toolTags = ['行程判官硬伤检测引擎', '景点开放时段冲突排查', '城市大交通无缝接驳', '行程判官: 100%合理认证'];
-        }
-
-        setItinerary(targetItinerary);
-        const newAgentMessage: ChatMessageItem = {
-          id: `agent_${Date.now()}`,
-          sender: 'agent',
-          semanticTags: [`游客体验模式 (${targetItinerary.durationSummary} / 预算约 ¥${targetItinerary.budgetSummaryRmb})`],
-          toolTags,
-          content: replyContent,
-          showItineraryLink: true,
-          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setMessages((prev) => [...prev, newAgentMessage]);
-        return;
-      }
-
-      // 已登录状态调用后端真实 POST /plans 接口
-      const start = new Date(); start.setUTCHours(0,0,0,0);
-      const days = Math.min(30, Math.max(1, Number(userText.match(/(\d+)\s*天/)?.[1] ?? 5)));
-      const end = new Date(start.getTime() + (days-1)*86400000);
-      const destination = userText.match(/(?:去|到|探索)[「\s]*([\u4e00-\u9fa5]{2,3})(?:和|玩|旅游|\d|[」\s，,])/u)?.[1] ?? '昆明';
-      const data = await request('/plans','POST',{destination,start_date:start.toISOString(),end_date:end.toISOString(),prompt:userText});
-      if (data?.plan_id) {
-        const camel = (value:any):any => Array.isArray(value) ? value.map(camel) : value && typeof value==='object' ? Object.fromEntries(Object.entries(value).map(([k,v])=>[k.replace(/_([a-z])/g,(_,c)=>c.toUpperCase()),camel(v)])) : value;
-        const backendPlan = camel(data);
-        backendPlan.itineraryId = data.plan_id;
-        const mappedItinerary: DetailedItinerary = {
-          planId: backendPlan.itineraryId || `plan_${Date.now()}`,
-          title: backendPlan.planTitle || '定制旅行规划方案',
-          subTagText: `${backendPlan.userPreference?.travelStyle || '休闲纯玩'} · 智能排布 · 无购物`,
-          routeText: `${backendPlan.userPreference?.departureCity || '出发地'} ➔ ${backendPlan.userPreference?.destinationCities?.join(' · ') || '目的地'}`,
-          durationSummary: `${backendPlan.userPreference?.daysCount || 5}天${backendPlan.userPreference?.nightsCount || 4}晚`,
-          budgetSummaryRmb: Number(backendPlan.estimatedTotalBudgetRmb),
-          // S1：后端 is_estimated=1 表示工具层降级 → 预算显示"约"
-          isEstimated: backendPlan.isEstimated === true || backendPlan.isEstimated === 1,
-          judgeOptimalityScore: '0回头路',
-          judgeCertification: {
-            statusTitle: '行程判官认证：无硬伤',
-            detailMessage: '路线闭环顺畅，每日车程合理，无强制购物风险点。',
-            verifiedBadgeText: '已认证 判官'
-          },
-          days: (backendPlan.days || []).map((d: any) => ({
-            dayIndex: d.dayIndex,
-            dayLabel: d.dateString || `D${d.dayIndex} ${d.cityName}`,
-            cityTheme: d.themeTitle || d.cityName,
-            weatherText: '多云',
-            temperatureText: '21℃',
-            weatherIcon: '⛅',
-            items: [
-              ...(d.transfers || []).map((t: any) => ({
-                timeString: '大交通',
-                category: 'transport' as const,
-                badgeText: t.transportMode,
-                title: `${t.origin} ➔ ${t.destination}`,
-                description: `预估用时 ${t.estimatedDurationMinutes}分钟 · 费用约 ¥${t.estimatedCostRmb}`,
-                highlightReason: t.transferTips
-              })),
-              ...(d.morningActivities || []).map((a: any) => ({
-                timeString: '上午活动',
-                category: 'attraction' as const,
-                title: a.attractionName,
-                description: a.recommendedReason || a.bookingNotice,
-                highlightReason: `建议游玩 ${a.suggestedDurationHours || 2} 小时`
-              })),
-              ...(d.meals || []).map((m: any) => ({
-                timeString: `${m.mealType === 'lunch' ? '午餐' : '晚餐'}推荐`,
-                category: 'meal' as const,
-                badgeText: '特色餐饮',
-                title: m.restaurantName,
-                description: m.reason,
-                metricsText: `人均 ¥${m.averageCostRmb} | 招牌: ${m.specialtyDishes?.join('、')}`
-              }))
-            ]
-          }))
-        };
-
-        setItinerary(mappedItinerary);
-
-        const newAgentMessage: ChatMessageItem = {
-          id: `agent_${Date.now()}`,
-          sender: 'agent',
-          semanticTags: [`智能语义解析 (${backendPlan.userPreference?.travelerCount || 2}人/${backendPlan.userPreference?.daysCount || 5}天/¥${backendPlan.estimatedTotalBudgetRmb || 8000})`],
-          toolTags: [
-            '实时天气气象API',
-            '12306车次实时测算',
-            '高分精选住宿匹配',
-            '行程判官: 0硬伤认证通过'
-          ],
-          content: `主人，奴仆已全身心为您查、算、排完毕！已为您定制「${backendPlan.planTitle}」路线，全程不走回头路、无强制购物：`,
-          showItineraryLink: true,
-          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setMessages((prev) => [...prev, newAgentMessage]);
-      } else {
-        throw new Error('API 生成失败');
-      }
-    } catch (err) {
-      setMessages(prev=>[...prev,{id:`error_${Date.now()}`,sender:'agent',content:err instanceof Error?err.message:'生成失败，请稍后重试',createdAt:new Date().toLocaleTimeString()}]);
+      return true;
+    } catch(err) {
+      setChatError(controller.signal.aborted ? '已停止生成' : '暂时无法回复，请稍后重试。');
+      setMessages(prev=>prev.filter(message=>message.id!==userMessage.id));
+      return false;
     } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  // AI 一键重新排布
-  const handleReorderItinerary = async () => {
-    setIsReordering(true);
-    try {
-      if (isLoggedIn() && itinerary.planId && !itinerary.planId.startsWith('plan_')) {
-        const data = await request(`/plans/${itinerary.planId}`, 'PATCH', { instruction: '优化每日游玩节奏，减少排队拥挤' });
-        setItinerary((prev) => ({ ...prev, title: data.plan_title ?? prev.title, subTagText: data.summary_description ?? prev.subTagText }));
-      } else {
-        // 游客体验模式：智能调整排期节奏
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        setItinerary((prev) => ({
-          ...prev,
-          subTagText: `${prev.subTagText.split(' · ')[0]} · AI重排优化 · 避开人流拥挤高峰`,
-          judgeCertification: {
-            statusTitle: '行程判官认证：已完成AI排期调优',
-            detailMessage: '已优化每日游玩节奏，错开景点高峰期，单日步行负荷降低20%。',
-            verifiedBadgeText: '已认证 判官'
-          }
-        }));
+      if (activeChat.current===controller) {
+        setIsGenerating(false);
+        activeChat.current=null;
       }
-      alert('✨ AI 一键重新排布已完成！行程节奏与高峰避让已优化。');
-    } catch (err) {
-      alert(err instanceof Error?err.message:'调整失败');
-    } finally {
-      setIsReordering(false);
-    }
-  };
-
-  // 编辑行程信息保存
-  const handleSaveItineraryEdit = async (updated: { title: string; budgetSummaryRmb: number; subTagText: string }) => {
-    setItinerary((prev) => ({ ...prev, ...updated }));
-    if (isLoggedIn() && itinerary.planId && !itinerary.planId.startsWith('plan_')) {
-      try {
-        await request(`/plans/${itinerary.planId}`, 'PATCH', { title: updated.title });
-      } catch (err) {
-        console.error('保存至服务端失败:', err);
+      if (controller.signal.aborted) {
+        setMessages(prev=>prev.filter(message=>message.id!==userMessage.id));
       }
     }
-  };
+  }
 
-  // 导出方案：优先走后端真实导出（落 export_record），未登录/离线时退回本地排版
-  const handleExportItinerary = async () => {
-    const localFallback = () => {
-      let markdown = `# 🧳 【${itinerary.title}】\n\n`;
-      markdown += `> ${itinerary.subTagText} | ${itinerary.routeText}\n\n`;
-      markdown += `💰 **预估总预算**: ¥${itinerary.budgetSummaryRmb} | 周期: ${itinerary.durationSummary} | 判官评级: ${itinerary.judgeOptimalityScore}\n\n`;
-      markdown += `🛡️ **行程判官认证**: ${itinerary.judgeCertification.detailMessage}\n\n`;
-      markdown += `---\n\n`;
+  function resetChat() {
+    if (activeChat.current) return;
+    if (messages.length && !window.confirm('开启新对话？')) return;
+    setMessages([]);setChatSessionId(null);setChatError('');
+    if (!sessionOwner) localStorage.removeItem(guestChatKey);
+  }
 
-      itinerary.days.forEach((day) => {
-        markdown += `### 📅 ${day.dayLabel} (${day.weatherText} ${day.temperatureText})\n`;
-        day.items.forEach((act) => {
-          markdown += `* **${act.timeString || '安排'}**: ${act.title} - ${act.description || ''}\n`;
-          if (act.highlightReason) markdown += `  - 💡 ${act.highlightReason}\n`;
-          if (act.metricsText) markdown += `  - 📊 ${act.metricsText}\n`;
-        });
-        markdown += `\n`;
-      });
-
-      markdown += `\n✨ 本出行方案由旅行智能体与行程判官全自动规划生成。`;
-      return markdown;
+  useEffect(()=>{
+    const id=itinerary.planId;
+    if (!itineraryDetail || currentTab!=='itinerary' || !id || id.startsWith('plan_')) return;
+    const started=Date.now();
+    return ()=>{
+      const durationMs=Date.now()-started;
+      if (durationMs>=1000) track('dwell','ITINERARY',id,{dwellSeconds:durationMs/1000,source:'itinerary'});
     };
+  },[currentTab,itineraryDetail,itinerary.planId]);
 
-    const planId = itinerary.planId;
-    // ULID 才是已落库方案；plan_ 开头是模板本地 ID，后端查不到
-    if (isLoggedIn() && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(String(planId ?? ''))) {
-      try {
-        const exported = await exportItinerary(planId, 'WECHAT_LONG_TEXT');
-        setExportContent(exported.formatted_content);
-        setExportMeta({ planId, recordId: exported.export_record_id, title: itinerary.title });
-        setExportModalOpen(true);
-        return;
-      } catch (error) {
-        console.warn('导出落库失败，改用本地排版:', error);
-      }
+  function openLocalPlan(plan:DetailedItinerary) {
+    setPlanNotice('');setServerPlan(null);setItinerary(displayPlan(plan));
+    setItineraryDetail(true);setCurrentTab('itinerary');
+  }
+
+  async function openSavedPlan(id:string) {
+    const controller=new AbortController();
+    planOperation.current?.abort();
+    planOperation.current=controller;
+    try {
+      const data=await request<{version:number}>(`/users/me/plans/${id}`,'GET',undefined,{signal:controller.signal});
+      if(controller.signal.aborted)return;
+      setItinerary(displayPlan(data));setServerPlan({id,version:data.version});
+      setPlanNotice('');setItineraryDetail(true);
+    } finally {if(planOperation.current===controller)planOperation.current=null;}
+  }
+
+  function closeItinerary() {
+    planOperation.current?.abort();
+    planOperation.current=null;
+    setIsReordering(false);setSavingPlan(false);setPlanNotice('');
+    setItineraryDetail(false);
+  }
+
+  useEffect(()=>{
+    closeItinerary();
+    setLatestDraft(null);setServerPlan(null);setListNotice('');
+    setExportModalOpen(false);
+  },[sessionOwner]);
+
+  function createItinerary() {
+    closeItinerary();setAgentInitialMode('ai');setCurrentTab('agent');
+  }
+
+  async function handleReorderItinerary() {
+    if (planOperation.current) return;
+    const controller=new AbortController();
+    planOperation.current=controller;
+    setIsReordering(true);setPlanNotice('');
+    try {
+      const result=await request<unknown>('/ai/replan','POST',itinerary,{signal:controller.signal,timeoutMs:85000});
+      if(controller.signal.aborted)return;
+      const updated=displayPlan(result);
+      if (isExamplePlan(itinerary)) updated.planId=`draft_${crypto.randomUUID()}`;
+      setItinerary(updated);
+      if (!serverPlan) setLatestDraft(updated);
+      setPlanNotice('已更新每日安排。满意后点「保存行程」，保存到我的行程。');
+    } catch(err) {
+      if (!controller.signal.aborted) setPlanNotice('暂时无法重新规划，原行程已保留。');
+    } finally {
+      if(planOperation.current===controller){planOperation.current=null;setIsReordering(false);}
     }
+  }
 
-    setExportContent(localFallback());
-    setExportMeta({ planId: undefined, recordId: undefined, title: itinerary.title });
-    setExportModalOpen(true);
-  };
+  function handleSaveItineraryEdit(updated: {title:string;budgetSummaryRmb:number;subTagText:string}) {
+    const edited={...itinerary,...updated};
+    setItinerary(edited);
+    if (!serverPlan && !isExamplePlan(edited)) setLatestDraft(edited);
+    setPlanNotice('修改已更新。点「保存行程」保存到我的行程。');
+  }
+
+  async function handleExportItinerary() {
+    if (planOperation.current) return;
+    const controller=new AbortController();
+    planOperation.current=controller;
+    setSavingPlan(true);setPlanNotice('');
+    const plan=itinerary;
+    try {
+      const content=localPlanText(plan);
+      const meta: { planId?: string; title: string } = { title: plan.title };
+      if (sessionOwner && isLoggedIn()) {
+        const saved=await request<{plan_id:string;version:number}>('/users/me/plans','POST',{
+          plan,existingId:serverPlan?.id,version:serverPlan?.version
+        },{signal:controller.signal});
+        if(controller.signal.aborted)return;
+        setServerPlan({id:saved.plan_id,version:saved.version});
+        meta.planId = saved.plan_id;
+      } else {
+        setGuestPlans(saveLocalPlan(plan));
+      }
+      if(controller.signal.aborted)return;
+      setLatestDraft(prev=>prev?.planId===plan.planId ? null : prev);
+      setListNotice('已保存到「我的行程」。');
+      setItineraryDetail(false);
+      setExportContent(content);setExportMeta(meta);setExportModalOpen(true);
+    } catch(err) {
+      if(!controller.signal.aborted)setPlanNotice('行程未能保存，请稍后重试。');
+    } finally {
+      if(planOperation.current===controller){planOperation.current=null;setSavingPlan(false);}
+    }
+  }
 
   /**
    * AI 侧方案摘要，供「人工顾问」一键带到会话里。
@@ -378,14 +328,14 @@ export default function App() {
             }}
             onSelectShowcaseRoute={(route) => {
               setCurrentTab('agent');
-              handleSendMessage(`我想规划「${route.title}」，请帮我按0回头路生成完整行程方案`);
+              handleSendMessage(`我想规划「${route.title}」，请帮我安排一份尽量少折返的行程`);
             }}
             onInputDestinationClick={() => {
               setCurrentTab('agent');
             }}
             onAuditItineraryClick={() => {
               setCurrentTab('agent');
-              handleSendMessage('体验「行程判官」：审查已有行程（Day1昆明、Day2大理、Day3丽江），检查是否有折返硬伤');
+              handleSendMessage('请检查这份示例行程：第 1 天昆明，第 2 天大理，第 3 天丽江。看看路程和每天的安排是否合适。');
             }}
           />
         );
@@ -394,9 +344,14 @@ export default function App() {
           <ChatScreen
             messages={messages}
             onSendMessage={handleSendMessage}
-            onOpenItineraryClick={() => setCurrentTab('itinerary')}
-            onExperienceJudgeClick={() => handleSendMessage('体验「行程判官」：审查云南5天4晚方案')}
-            onResetChat={() => setMessages(defaultChatMessages)}
+            onOpenItineraryClick={plan => openLocalPlan(
+              latestDraft?.planId === plan.planId ? latestDraft :
+                guestPlans.find(entry => entry.plan.planId === plan.planId)?.plan ?? plan
+            )}
+            onExperienceJudgeClick={() => handleSendMessage('请用云南 5 天 4 晚的示例说明，怎么检查每天的路线和活动安排。')}
+            onResetChat={resetChat}
+            onStop={stopChat}
+            chatError={chatError}
             isLoading={isGenerating}
             user={user}
             onOpenLogin={() => {
@@ -408,10 +363,17 @@ export default function App() {
           />
         );
       case 'itinerary':
+        if (!itineraryDetail) return <ItineraryListScreen
+          key={sessionOwner || 'guest'} owner={sessionOwner} localPlans={guestPlans} draft={latestDraft}
+          notice={listNotice} onOpenSaved={openSavedPlan} onOpenLocal={openLocalPlan}
+          onCreate={createItinerary} />;
         return (
           <ItineraryScreen
             itinerary={itinerary}
-            onBackClick={() => setCurrentTab('plan')}
+            onCreatePlan={createItinerary}
+            onBackClick={closeItinerary}
+            notice={planNotice}
+            isExporting={savingPlan}
             onExportClick={handleExportItinerary}
             onReorderClick={handleReorderItinerary}
             onSaveEdit={handleSaveItineraryEdit}
@@ -432,15 +394,14 @@ export default function App() {
       case 'explore':
         return (
           <ExploreScreen
-            pins={defaultExploreMapPins}
-            collections={defaultExploreCollections}
+            onOpenLogin={() => setShowLoginModal(true)}
             onSelectPin={(pin) => {
               setCurrentTab('agent');
-              handleSendMessage(`我想探索「${pin.cityName}」的「${pin.title}」，帮我排进路线里`);
+              handleSendMessage(`我想探索${pin.cityName ? `「${pin.cityName}」的` : ''}「${pin.title}」，帮我排进路线里`);
             }}
             onSelectCollection={(collection) => {
               setCurrentTab('agent');
-              handleSendMessage(`请根据收藏夹「${collection.title}」为我规划一条深度体验路线`);
+              handleSendMessage(`请把「${collection.title}」里的地点排进行程${collection.description ? `：${collection.description}` : '。'}`);
             }}
             onSelectRecommendation={(item) => {
               setCurrentTab('agent');
@@ -470,6 +431,8 @@ export default function App() {
           );
         }
         return <OrdersScreen onBack={() => setCurrentTab('profile')} />;
+      case 'notifications':
+        return <NotificationsScreen onBack={() => setCurrentTab('profile')} onNavigate={setCurrentTab} />;
       case 'profile':
         const isUserLoggedIn = Boolean(user && isLoggedIn());
         return (
@@ -479,7 +442,9 @@ export default function App() {
             onOpenLogin={() => setShowLoginModal(true)}
             onLogout={async () => { try { await logout(); setUser(null); setChatSessionId(null); } catch (e) { alert(e instanceof Error ? e.message : '退出失败'); } }}
             onOpenOrders={() => setCurrentTab('orders')}
+            onOpenNotifications={allowedScreens.includes('notifications') ? () => setCurrentTab('notifications') : undefined}
             onOpenBooking={() => setCurrentTab('booking')}
+            onOpenExplore={() => setCurrentTab('explore')}
             onNavigateToAgent={(prompt) => {
               setCurrentTab('agent');
               handleSendMessage(prompt);
@@ -530,6 +495,7 @@ export default function App() {
                 setShowLoginModal(false);
                 // 手动点底部「智能体」时回到 AI 模式；「咨询此行程」的入口才带 consult
                 if (tab === 'agent') setAgentInitialMode('ai');
+                closeItinerary();
                 setCurrentTab(tab);
               }}
               tabs={visibleTabs}
@@ -557,7 +523,6 @@ export default function App() {
         exportContent={exportContent}
         planId={exportMeta.planId}
         planTitle={exportMeta.title}
-        recordId={exportMeta.recordId}
       />
     </div>
   );

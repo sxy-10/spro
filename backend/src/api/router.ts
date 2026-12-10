@@ -19,6 +19,8 @@ import { rbac } from './rbacRouter.js';
 import { agencyExt } from './agencyExtRouter.js';
 import { seckillAdminRouter } from './seckillAdminRouter.js';
 import { notifyUserQuietly } from './notifications.js';
+import { publicUserCenterRouter, userCenterRouter } from './userCenterRouter.js';
+import { appItinerary, formatAppItinerary } from './appItinerary.js';
 import { platform } from './platformRouter.js';
 import { chatRouter } from './chatRouter.js';
 import { aiAgentRouter } from './aiAgentRouter.js';
@@ -47,7 +49,7 @@ const userFields = 'id AS user_id,nickname,phone,avatar_url,role,default_departu
 const routeFields = 'id,id AS route_id,product_no,title,destination,default_days,style_tag,base_price_rmb,cover_image_url,status,is_active,created_at';
 // 搜索文档口径：与 syncService.rebuild 的 SELECT 字段保持一致（routeFields 少 agency_id/description）
 const SEARCH_PAYLOAD_FIELDS = 'SELECT id,product_no,title,destination,description,style_tag,base_price_rmb,status,agency_id FROM travel_product WHERE id=?'
-const planFields = 'id,itinerary_no AS plan_id,title,status,version,days_count,start_date,end_date,total_budget_rmb,is_estimated,created_at';
+const planFields = 'id,itinerary_no AS plan_id,title,status,version,days_count,nights_count,start_date,end_date,total_budget_rmb,is_estimated,created_at';
 const orderFields = `id,id AS order_id,product_id AS route_id,DATE_FORMAT(travel_date,'%Y-%m-%d') AS travel_date,traveler_count AS people_count,total_amount AS amount,
   IFNULL(order_source,'NORMAL') AS order_source,unit_price_rmb,
   CASE status WHEN 'PENDING' THEN 'CREATED' WHEN 'CANCELLED' THEN 'CANCELED' ELSE status END AS status,created_at,
@@ -417,10 +419,12 @@ api.post('/auth/refresh', run(async (req, res) => {
 
 // 智能体与 DeepSeek 大模型核心对话（游客与登录用户均可使用）
 api.use('/ai', aiAgentRouter);
+api.use(publicUserCenterRouter);
 
 api.use(authenticateJwt);
 api.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); rateLimit(`user:${res.locals.user.id}`, 90).then(() => next(), next); });
 api.use('/chat', chatRouter);
+api.use(userCenterRouter);
 // RBAC 管理接口（角色/权限/当前用户），见 api/rbacRouter.ts
 api.use(rbac);
 // S1：B 端秒杀活动管理（必须在 authenticateJwt 之后，requireAction 依赖 req.user）
@@ -481,6 +485,50 @@ function internalPlan(value: any): any {
     [k.replace(/_([a-z])/g, (_match, c) => c.toUpperCase()), internalPlan(v)]));
   return value;
 }
+const savePersonalPlan = run(async (req,res) => {
+  const {plan,existingId,version}=z.object({
+    plan:appItinerary,existingId:z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/).optional(),
+    version:z.number().int().positive().optional()
+  }).strict().parse(req.body);
+  await write(req,res,async conn=>{
+    const owner=res.locals.user.id;
+    const current=existingId ? await ownedPlan(conn,existingId,owner,true) : undefined;
+    if (!current) {
+      // Serialize saves for the same account across devices and retries with different request keys.
+      await conn.query('SELECT id FROM sys_user WHERE id=? FOR UPDATE', [owner]);
+      const [duplicates] = await conn.query<RowDataPacket[]>(`
+        SELECT i.itinerary_no, i.version
+        FROM itinerary i
+        JOIN itinerary_version v ON v.itinerary_id=i.id AND v.version=1
+        WHERE i.user_id=? AND i.is_deleted=0
+          AND JSON_UNQUOTE(JSON_EXTRACT(v.snapshot, '$.source_plan_id'))=?
+        ORDER BY i.id DESC LIMIT 1 FOR UPDATE`, [owner, plan.planId]);
+      if (duplicates[0]) {
+        return {data:{plan_id:duplicates[0].itinerary_no,version:duplicates[0].version}};
+      }
+    }
+    if (current && version!==Number(current.version)) throw new ApiError(409,20015,'行程已变更，请返回列表重新打开');
+    const mutable=current && ['DRAFT','PENDING_CONFIRM','EXPORTED'].includes(current.status);
+    const planId=mutable ? String(current.itinerary_no) : generateUlid();
+    const nextVersion=mutable ? Number(current.version)+1 : 1;
+    const nights=Math.max(0,Number(plan.durationSummary.match(/(\d+)\s*晚/)?.[1] ?? (plan.days.length-1)));
+    const snapshot={source_plan_id:plan.planId,app_itinerary:{...plan,planId}};
+    if (mutable) {
+      await conn.query(`UPDATE itinerary SET title=?,summary=?,version=?,days_count=?,nights_count=?,total_budget_rmb=?,is_estimated=? WHERE id=?`,
+        [plan.title,plan.subTagText,nextVersion,plan.days.length,Math.min(30,nights),plan.budgetSummaryRmb,Boolean(plan.isEstimated),current.id]);
+    } else {
+      await conn.query(`INSERT INTO itinerary(itinerary_no,user_id,title,summary,status,days_count,nights_count,total_budget_rmb,is_estimated)
+        VALUES (?,?,?,?,'PENDING_CONFIRM',?,?,?,?)`,[planId,owner,plan.title,plan.subTagText,plan.days.length,Math.min(30,nights),plan.budgetSummaryRmb,Boolean(plan.isEstimated)]);
+    }
+    await conn.query(`INSERT INTO itinerary_version(itinerary_id,version,change_type,snapshot,created_by)
+      SELECT id,?,'EXPORT',?,user_id FROM itinerary WHERE itinerary_no=?`,[nextVersion,JSON.stringify(snapshot),planId]);
+    return {status:mutable ? 200 : 201,data:{plan_id:planId,version:nextVersion}};
+  });
+});
+// Personal plans are scoped to the authenticated account, including accounts with staff roles.
+api.post('/users/me/plans', savePersonalPlan);
+api.post('/plans/snapshot', requirePermission('itinerary:plan:add'), savePersonalPlan);
+
 api.post('/plans', requirePermission('itinerary:plan:add'), run(async (req,res) => {
   const body = planInput.parse(req.body);
   await write(req,res,async conn => {
@@ -503,12 +551,18 @@ api.post('/plans', requirePermission('itinerary:plan:add'), run(async (req,res) 
     return { data:{ ...snapshot, version:1, status:'PENDING_CONFIRM' }, status:201 };
   });
 }));
-api.get('/plans', requirePermission('itinerary:plan:query'), run(async(req,res)=>{
+const listPersonalPlans = run(async(req,res)=>{
   const p=page(req.query,['created_at','title'],{status:z.enum(['DRAFT','PLANNING','PENDING_CONFIRM','OPTIMIZING','CONFIRMED','EXPORTED','ARCHIVED']).optional()});
   const where=`FROM itinerary WHERE user_id=? AND is_deleted=0${p.status?' AND status=?':''}`;
   reply(res,await list(pool,`SELECT ${planFields} ${where}`,`SELECT COUNT(*) total ${where}`,[res.locals.user.id,...(p.status?[p.status]:[])],p));
-}));
-api.get('/plans/:id', requirePermission('itinerary:plan:query'), run(async(req,res)=>{ reply(res,await planDetail(pool,await ownedPlan(pool,req.params.id,res.locals.user.id))); }));
+});
+const getPersonalPlan = run(async(req,res)=>{
+  reply(res,await planDetail(pool,await ownedPlan(pool,req.params.id,res.locals.user.id)));
+});
+api.get('/users/me/plans', listPersonalPlans);
+api.get('/users/me/plans/:id', getPersonalPlan);
+api.get('/plans', requirePermission('itinerary:plan:query'), listPersonalPlans);
+api.get('/plans/:id', requirePermission('itinerary:plan:query'), getPersonalPlan);
 api.patch('/plans/:id', requirePermission('itinerary:plan:update'), run(async(req,res)=>{
   const body=z.object({title:text(100).optional(),instruction:text(500).optional()}).strict().refine(v=>v.title||v.instruction).parse(req.body);
   await write(req,res,async conn=>{
@@ -656,6 +710,10 @@ api.post('/orders/:id/pay', run(async(req,res)=>{
       [orderId,order.order_no,res.locals.user.id,body.channel,normalizeAmount(order.total_amount),idempotencyKey,tradeNo]
     );
     await conn.query(`UPDATE tour_order SET status='PAID',paid_at=UTC_TIMESTAMP(),is_stock_locked=0 WHERE id=?`,[orderId]);
+    await conn.query(
+      "INSERT INTO user_ticket(user_id,order_id,ticket_no) VALUES(?,?,CONCAT('TR-',?)) ON DUPLICATE KEY UPDATE id=id",
+      [res.locals.user.id,orderId,orderId]
+    );
     await notifyUserQuietly({
       userId: Number(res.locals.user.id),
       category: 'PAYMENT',
@@ -742,13 +800,14 @@ api.post('/orders/:id/refund', run(async(req,res)=>{
  *   - 同一份文本写 export_record（user_id 取当前登录人，历史默认值 2 已废弃）；
  *   - 返回可下载/可打印的文本 + 记录 ID，前端据此做「复制 / 下载.md / 打印版」。
  */
-api.post('/itineraries/:id/export', requirePermission('itinerary:plan:export'), run(async(req,res)=>{
+const exportPersonalPlan = run(async(req,res)=>{
   const planNo=z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/).parse(req.params.id);
   const body=z.object({format:z.enum(['WECHAT_LONG_TEXT','PRINT']).default('WECHAT_LONG_TEXT')}).strict().parse(req.body ?? {});
   const row=await ownedPlan(pool,planNo,res.locals.user.id);
   const detail=await planDetail(pool,row);
   const itinerary=internalPlan(detail) as TravelPlanItinerary;
-  const content=buildExportContent(itinerary,body.format);
+  const currentAppPlan=appItinerary.safeParse(detail.app_itinerary);
+  const content=currentAppPlan.success ? formatAppItinerary(currentAppPlan.data,body.format==='PRINT') : buildExportContent(itinerary,body.format);
   const recordId=await saveExportRecord(planNo,body.format,content,Number(res.locals.user.id));
   reply(res,{
     export_record_id:String(recordId),
@@ -756,7 +815,9 @@ api.post('/itineraries/:id/export', requirePermission('itinerary:plan:export'), 
     format:body.format,
     formatted_content:content
   });
-}));
+});
+api.post('/users/me/plans/:id/export', exportPersonalPlan);
+api.post('/itineraries/:id/export', requirePermission('itinerary:plan:export'), exportPersonalPlan);
 api.post('/spots/:id/comments', requirePermission('comment:add'), run(async(req,res)=>{
   const spotId=id.parse(req.params.id);
   const body=z.object({content:text(2000),rating:z.number().int().min(1).max(5)}).strict().parse(req.body);

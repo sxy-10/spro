@@ -120,7 +120,7 @@
        this.notify(convId);
        return currentList[existingIndex];
      }
- 
+ //仓库写入
      const newMessage: ImStoreMessage = {
        convId: key,
        seq: 0,

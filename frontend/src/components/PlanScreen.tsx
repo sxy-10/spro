@@ -13,24 +13,24 @@ export interface ShowcaseRouteItem {
   judgeHighlight: string;
 }
 
-/** 默认精选案例清单（含爆款：科隆1日游不走回头路） */
+/** 默认精选案例清单（含爆款：科隆一日城市漫步） */
 export const DEFAULT_SHOWCASE_ROUTES: readonly ShowcaseRouteItem[] = [
   {
     id: 'cologne_1day',
-    title: '科隆1日游不走回头路',
-    subtitle: '1天0晚 · 9个地点 · 0折返硬伤',
+    title: '科隆一日城市漫步',
+    subtitle: '一天 · 9 个地点',
     badge: '科隆 · 一日游',
     destination: '科隆',
     days: 1,
     spotsCount: 9,
-    judgeHighlight: '单向动线闭环 · 全天0回头路'
+    judgeHighlight: '适合步行游览'
   }
 ] as const;
 
 export interface PlanScreenProps {
   /** 顶部快捷新建：点击右上角「+ 新建」直接唤起智能体开启新行程定制 */
   onQuickNewPlanClick?: () => void;
-  /** 标语文案与灵感卡片：展示如「科隆1日游不走回头路」等精选案例，点击卡片直接切入方案生成流程 */
+  /** 标语文案与灵感卡片：展示如「科隆一日城市漫步」等精选案例，点击卡片直接切入方案生成流程 */
   onSelectShowcaseRoute?: (route: ShowcaseRouteItem) => void;
   /** 双核心行动入口之一：「输入目的地，创建行程」一键跳转到【智能体】对话页，引导用户输入行程诉求 */
   onInputDestinationClick?: () => void;
@@ -99,7 +99,7 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
         </h1>
       </div>
 
-      {/* 灵感卡片：展示如「科隆1日游不走回头路」等精选案例，点击卡片直接切入方案生成流程 */}
+      {/* 灵感卡片：展示如「科隆一日城市漫步」等精选案例，点击卡片直接切入方案生成流程 */}
       <div
         className="plan-showcase-card"
         onClick={handleCardClick}
@@ -116,7 +116,7 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
         <div className="showcase-card-header">
           <div className="showcase-title-row">
             <h2 className="showcase-title">{currentShowcase.title}</h2>
-            <span className="showcase-judge-score-badge">0回头路</span>
+            <span className="showcase-judge-score-badge">示例</span>
           </div>
           <div className="showcase-subtitle">{currentShowcase.subtitle}</div>
         </div>
@@ -159,7 +159,7 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
             className="btn-green-outline"
             onClick={onAuditItineraryClick}
           >
-            导入行程，检查硬伤 (行程判官)
+            试用行程检查
           </button>
         </div>
       </div>

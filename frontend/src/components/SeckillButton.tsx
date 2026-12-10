@@ -46,7 +46,6 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
 }) => {
   const [status, setStatus] = useState<SeckillButtonStatus>('READY');
   const [countdownText, setCountdownText] = useState<string>('');
-  const [pollingAttempt, setPollingAttempt] = useState<number>(0);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   // 计算倒计时
@@ -115,17 +114,14 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
 
       const reqId = submitRes.req_id;
       if (!reqId) {
-        throw new Error('未获取到排队凭据号');
+        throw new Error('暂时无法确认抢购结果');
       }
 
       // 3. 进入轮询状态
       setStatus('POLLING');
-      setPollingAttempt(1);
 
       // 4. 轮询 GET /v1/seckill/result/:reqId (1s 一次，最多 10 次)
-      const pollRes = await pollSeckillResult(reqId, 10, 1000, (attempt) => {
-        setPollingAttempt(attempt);
-      });
+      const pollRes = await pollSeckillResult(reqId, 10, 1000);
 
       if (pollRes.status === 'success') {
         setStatus('SUCCESS');
@@ -135,7 +131,7 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
         onError?.('很遗憾，当前名额已被抢完或订单创建失败');
       } else if (pollRes.status === 'timeout') {
         setStatus('TIMEOUT');
-        onError?.('当前秒杀排队人数极多，请稍后前往「我的订单」查看最终出票结果');
+        onError?.('暂时未确认抢购结果，请稍后到「我的订单」查看。');
       }
     } catch (err: any) {
       const errMsg = err instanceof Error ? err.message : '秒杀服务暂时繁忙，请稍后重试';
@@ -175,7 +171,7 @@ export const SeckillButton: React.FC<SeckillButtonProps> = ({
         return (
           <span className="seckill-btn-content">
             <span className="seckill-spinner-icon"></span>
-            <span>排队出票中 ({pollingAttempt}/10s)…</span>
+            <span>正在确认抢购结果…</span>
           </span>
         );
       case 'SUCCESS':
