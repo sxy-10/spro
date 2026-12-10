@@ -18,6 +18,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon } from './Icon';
 import { PaySheet, type PayableOrder } from './PaySheet';
 import { request, refundOrder } from '../api';
+import { OrderReview } from './OrderReview';
+import type { Ticket } from '../lib/userCenter';
 
 type OrderStatus = 'CREATED' | 'PAID' | 'CONFIRMED' | 'COMPLETED' | 'REFUNDING' | 'REFUNDED' | 'CANCELED' | string;
 
@@ -83,6 +85,63 @@ const formatTime = (value?: string | null): string => {
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleString('zh-CN', { hour12: false });
 };
+
+const TICKET_STATUS: Record<string, string> = {
+  ISSUED: '已签发', USED: '已使用', VOID: '已作废', EXPIRED: '已过期'
+};
+
+function OrderTickets({orderId}: {orderId: string}) {
+  const [open, setOpen] = useState(false);
+  const [tickets, setTickets] = useState<Ticket[]>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [notice, setNotice] = useState('');
+  const panelId = `order-tickets-${orderId}`;
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void request<Ticket[]>(`/tickets?order_id=${encodeURIComponent(orderId)}`,'GET',undefined,{signal:controller.signal})
+      .then(rows => {
+        if (!controller.signal.aborted) setTickets(rows.filter(ticket => String(ticket.order_id) === orderId));
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [open, orderId, attempt]);
+
+  async function copyTicket(number: string) {
+    try {
+      await navigator.clipboard.writeText(number);
+      setNotice('票券号已复制。');
+    } catch {
+      setNotice('无法自动复制，请长按或选中票券号。');
+    }
+  }
+
+  return <section className="order-tickets">
+    <button type="button" className="order-btn ghost order-tickets-toggle" aria-expanded={open}
+      aria-controls={panelId} onClick={() => {
+        setOpen(!open); setTickets(undefined); setFailed(false); setNotice('');
+      }}>
+      <Icon name="ticket" size={17} /> {open ? '收起票券' : '查看票券'}
+    </button>
+    <div id={panelId} hidden={!open}>
+      {open && (failed ? <p role="alert">暂时无法读取票券。 <button type="button" className="order-btn ghost"
+        onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>重试</button></p> : tickets === undefined
+        ? <p role="status">正在读取票券…</p>
+        : tickets.length === 0 ? <p>这笔订单暂无票券。</p>
+        : <ul className="order-ticket-list">{tickets.map(ticket => <li key={ticket.id}>
+          <div className="order-ticket-summary">
+            <strong>电子票券</strong><span>{TICKET_STATUS[ticket.status] ?? '状态待确认'}</span>
+          </div>
+          <p>票券号 <code>{ticket.ticket_no}</code></p>
+          <p>签发时间 {formatTime(ticket.issued_at)}</p>
+          <button type="button" className="order-btn ghost" onClick={() => void copyTicket(ticket.ticket_no)}>复制票券号</button>
+        </li>)}</ul>)}
+      {notice && <p role="status">{notice}</p>}
+    </div>
+  </section>;
+}
 
 /** 待支付订单的剩余支付秒数；pay_deadline 由后端按 UTC 输出，避免浏览器把无时区时间当本地时间。 */
 const remainingSeconds = (order: OrderRow, nowMs: number): number | null => {
@@ -262,6 +321,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
 
   const payOrderFor = (order: OrderRow): PayableOrder => ({
     orderId: order.order_id,
+    routeId: order.route_id ?? undefined,
     orderNo: order.order_id,
     amount: String(order.amount),
     title: `${routeTitle(order)} · ${travelDay(order.travel_date)} · ${order.people_count ?? 1}人`
@@ -434,6 +494,8 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
               <div className="order-detail-body">
                 <div className="order-detail-row"><span>订单号</span><strong>{detail.order_id}</strong></div>
                 <div className="order-detail-row"><span>线路</span><strong>{routeTitle(detail)}</strong></div>
+                {(detail.paid_at || ['PAID', 'CONFIRMED', 'COMPLETED', 'REFUNDING', 'REFUNDED'].includes(detail.status)) &&
+                  <OrderTickets key={`${detail.order_id}:${detail.status}`} orderId={detail.order_id} />}
                 {detail.order_source === 'SECKILL' && (
                   <div className="order-detail-row">
                     <span>下单来源</span>
@@ -472,6 +534,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
                     {detailExpired ? '订单已超时，取消中…' : `去支付 ¥${detail.amount}`}
                   </button>
                 )}
+                {detail.status === 'COMPLETED' && <OrderReview key={detail.order_id} orderId={detail.order_id} />}
 
                 {detail.status === 'REFUNDING' && (
                   <div className="order-refund-block">

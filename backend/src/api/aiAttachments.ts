@@ -142,5 +142,24 @@ export async function loadOwnedAttachments(userId: number, attachmentIds: string
     [userId, ...attachmentIds]
   );
   if (rows.length !== attachmentIds.length) throw new ApiError(403, 20013, '附件不属于当前用户');
-  return rows;
+  const byId = new Map(rows.map(row=>[row.attachment_id,row]));
+  return attachmentIds.map(attachmentId=>byId.get(attachmentId)!);
+}
+
+/** Read bounded excerpts from documents the authenticated user attached to this message. */
+export async function readAttachmentText(id: string, mimeType: string): Promise<string> {
+  if (!['text/plain','application/pdf'].includes(mimeType)) return '';
+  const bytes=await fs.readFile(path.join(UPLOAD_DIR,`${id}.${ALLOWED[mimeType]}`));
+  if (mimeType==='text/plain') {
+    const utf8=new TextDecoder('utf-8').decode(bytes);
+    return (utf8.includes('\uFFFD') ? new TextDecoder('gb18030').decode(bytes) : utf8).slice(0,6000).trim();
+  }
+  const {PDFParse}=await import('pdf-parse');
+  const parser=new PDFParse({data:new Uint8Array(bytes),isEvalSupported:false});
+  try {
+    const result=await parser.getText({first:8});
+    return result.pages.map(page=>page.text.trim()).filter(Boolean).join('\n\n').slice(0,6000);
+  } finally {
+    await parser.destroy();
+  }
 }

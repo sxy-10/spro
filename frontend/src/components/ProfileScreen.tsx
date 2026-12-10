@@ -4,23 +4,20 @@ import { request } from '../api';
 import {
   ProfileFavoriteItem,
   ProfileSubscriptionItem,
-  ProfileFootprintItem,
-  ProfileCollectionPassItem
+  ProfileFootprintItem
 } from '../types';
-import {
-  defaultProfileFavorites,
-  defaultProfileSubscriptions,
-  defaultProfileFootprints,
-  defaultProfileCollectionPasses
-} from '../mockData';
+import type { Favorite, Footprint, Subscription } from '../lib/userCenter';
+import { addSubscription } from '../lib/userCenter';
 
-type ActiveModalType = 'favorites' | 'subscriptions' | 'footprint' | 'collection' | 'settings' | 'editProfile' | null;
+type ActiveModalType = 'favorites' | 'subscriptions' | 'footprint' | 'settings' | 'editProfile' | null;
 
 interface ProfileScreenProps {
   /** S1：进入「我的订单」下钻页 */
   onOpenOrders?: () => void;
+  onOpenNotifications?: () => void;
   /** 进入独立的线路预订单页，而不是在「我的」页内展开 */
   onOpenBooking?: () => void;
+  onOpenExplore?: () => void;
   nickname: string;
   isLoggedIn?: boolean;
   onLogout: () => void;
@@ -74,7 +71,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenLogin,
   onNavigateToAgent,
   onOpenOrders,
-  onOpenBooking
+  onOpenNotifications,
+  onOpenBooking,
+  onOpenExplore
 }) => {
   // 弹窗状态
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
@@ -94,21 +93,69 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, [isLoggedIn]);
 
   // 收藏夹状态
-  const [favorites, setFavorites] = useState<ProfileFavoriteItem[]>(defaultProfileFavorites);
+  const [favorites, setFavorites] = useState<Array<ProfileFavoriteItem & {isPublic: boolean; canShare: boolean}>>([]);
   const [favoriteCategory, setFavoriteCategory] = useState<'全部' | '路线' | '景点' | '美食'>('全部');
 
   // 订阅话题状态
-  const [subscriptions, setSubscriptions] = useState<ProfileSubscriptionItem[]>(defaultProfileSubscriptions);
+  const [subscriptions, setSubscriptions] = useState<ProfileSubscriptionItem[]>([]);
+  const [topic, setTopic] = useState('');
 
   // 足迹状态
-  const [footprints, setFootprints] = useState<ProfileFootprintItem[]>(defaultProfileFootprints);
+  const [footprints, setFootprints] = useState<ProfileFootprintItem[]>([]);
   const [newCityName, setNewCityName] = useState('');
   const [newCityProvince, setNewCityProvince] = useState('');
   const [showAddCityForm, setShowAddCityForm] = useState(false);
 
-  // 采集凭证状态
-  const [collectionPasses] = useState<ProfileCollectionPassItem[]>(defaultProfileCollectionPasses);
-  const [selectedPass, setSelectedPass] = useState<ProfileCollectionPassItem | null>(null);
+  const [unread,setUnread] = useState(0);
+  const [centerLoading,setCenterLoading] = useState(false);
+  const [centerError,setCenterError] = useState('');
+  const [centerVersion,reloadCenter] = useState(0);
+  const refreshCenter = () => reloadCenter(value => value + 1);
+
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setFavorites([]); setSubscriptions([]); setFootprints([]);
+      setUnread(0); setCenterError(''); setCenterLoading(false);
+      return;
+    }
+    let active = true;
+    setCenterLoading(true);
+    setCenterError('');
+    void Promise.allSettled([
+      request<Favorite[]>('/favorites?size=100').then(items => {
+        if (active) setFavorites(items.map(item => ({
+          id:item.id,title:item.title,description:item.subtitle || '',
+          category:item.target_type === 'POI' ? '景点' : '路线',badgeText:'已收藏',
+          planPrompt:`请把「${item.title}」纳入旅行规划`,isPublic:Boolean(item.is_public),canShare:item.target_type!=='ITINERARY'
+        })));
+      }),
+      request<Subscription[]>('/subscriptions?size=100').then(items => {
+        if (active) setSubscriptions(items.map(item => ({
+          id:item.id,title:item.title || item.target_id,description:item.topic_type==='PRODUCT' ? '线路' : item.topic_type==='POI' ? '景点' : '旅行话题',frequency:'订阅',enabled:Boolean(item.enabled),
+          checkPrompt:`介绍一下「${item.title || item.target_id}」的旅行建议`
+        })));
+      }),
+      request<Footprint[]>('/footprints?size=100').then(items => {
+        if (active) setFootprints(items.map(item => ({
+          id:item.id,cityName:item.city,provinceName:item.province || '未填写',
+          yearString:item.visited_at.slice(0,7),description:item.note || '已打卡'
+        })));
+      }),
+      request<{unread_count:number}>('/notifications/unread-count').then(result => {
+        if (active) setUnread(result.unread_count);
+      })
+    ]).then(results => {
+      if (!active) return;
+      setCenterLoading(false);
+      if (results.some(result => result.status==='rejected')) setCenterError('部分个人数据加载失败');
+    });
+    return () => { active=false; };
+  },[isLoggedIn,centerVersion]);
+
+  function openCenter(modal: ActiveModalType) {
+    if (!isLoggedIn) { onOpenLogin?.(); return; }
+    setActiveModal(modal);
+  }
 
   // 偏好设置状态
   const [preferences, setPreferences] = useState({
@@ -190,23 +237,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, [footprints]);
 
   // 移除收藏
-  const handleRemoveFavorite = (favId: string, favTitle: string) => {
-    setFavorites((prev) => prev.filter((item) => item.id !== favId));
-    showToast(`已从收藏夹移除「${favTitle}」`);
+  const handleRemoveFavorite = async (favId: string, favTitle: string) => {
+    try {
+      await request(`/favorites/${favId}`,'DELETE');
+      setFavorites(prev => prev.filter(item => item.id !== favId));
+      showToast(`已从收藏夹移除「${favTitle}」`);
+    } catch (error) { showToast(error instanceof Error ? error.message : '移除失败'); }
   };
 
   // 切换订阅状态
-  const handleToggleSubscription = (subId: string) => {
-    setSubscriptions((prev) =>
-      prev.map((sub) => {
-        if (sub.id === subId) {
-          const nextStatus = !sub.enabled;
-          showToast(nextStatus ? `已开启「${sub.title}」推送` : `已暂停「${sub.title}」推送`);
-          return { ...sub, enabled: nextStatus };
-        }
-        return sub;
-      })
-    );
+  const handleToggleSubscription = async (subId: string) => {
+    const sub = subscriptions.find(item => item.id===subId);
+    if (!sub) return;
+    try {
+      await request(`/subscriptions/${subId}`,'PATCH',{enabled:!sub.enabled});
+      refreshCenter();
+    } catch (error) { showToast(error instanceof Error ? error.message : '更新失败'); }
   };
 
   // 唤起智能体规划
@@ -218,22 +264,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   // 点亮新城市
-  const handleAddFootprint = (e: React.FormEvent) => {
+  const handleAddFootprint = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCityName.trim()) return;
-    const newFp: ProfileFootprintItem = {
-      id: `fp_${Date.now()}`,
-      cityName: newCityName.trim(),
-      provinceName: newCityProvince.trim() || '其他',
-      yearString: '2026',
-      countryCode: '🇨🇳',
-      description: '新近打卡探索 · 智能体与行程判官全程护航'
-    };
-    setFootprints((prev) => [newFp, ...prev]);
+    try {
+      await request('/footprints','POST',{city:newCityName.trim(),province:newCityProvince.trim()});
+    } catch (error) { showToast(error instanceof Error ? error.message : '打卡失败'); return; }
+    refreshCenter();
     setNewCityName('');
     setNewCityProvince('');
     setShowAddCityForm(false);
-    showToast(`🎉 成功点亮新城市「${newFp.cityName}」！`);
+    showToast(`已打卡「${newCityName.trim()}」`);
   };
 
   // 保存个人资料
@@ -246,16 +287,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     showToast('个人资料已成功更新');
   };
 
-  // 清理本地缓存
-  const handleClearCache = () => {
-    localStorage.removeItem('travel_deepseek_api_key');
-    showToast('✨ 本地临时行程缓存已清理完成');
-  };
-
   return (
     <div className="screen-profile-container">
       {/* 浮动轻量 Toast 反馈 */}
       {toastMessage && <div className="profile-floating-toast">{toastMessage}</div>}
+      {centerLoading && <p role="status">正在加载个人数据…</p>}
+      {centerError && <p role="alert">{centerError} <button type="button" onClick={refreshCenter}>重试</button></p>}
 
       {/* 顶部标题栏 */}
       <div className="profile-top-header">
@@ -297,7 +334,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </button>
           </div>
           <div className="user-membership-badge">
-            {isLoggedIn ? '智能体验深度定制会员' : '游客体验模式 (免登录畅享)'}
+            {isLoggedIn ? '已登录' : '游客'}
           </div>
         </div>
         {!isLoggedIn && onOpenLogin && (
@@ -313,7 +350,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           className="stat-pill-card"
           role="button"
           tabIndex={0}
-          onClick={() => setActiveModal('favorites')}
+          onClick={() => openCenter('favorites')}
         >
           <div className="stat-title-label">我的收藏</div>
           <div className="stat-count-sub">收藏夹 · {favorites.length}</div>
@@ -322,7 +359,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           className="stat-pill-card"
           role="button"
           tabIndex={0}
-          onClick={() => setActiveModal('subscriptions')}
+          onClick={() => openCenter('subscriptions')}
         >
           <div className="stat-title-label">我的订阅</div>
           <div className="stat-count-sub">话题夹 · {subscriptions.filter((s) => s.enabled).length} 活跃</div>
@@ -334,7 +371,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         className="profile-footprint-card"
         role="button"
         tabIndex={0}
-        onClick={() => setActiveModal('footprint')}
+        onClick={() => openCenter('footprint')}
         title="点击查看打卡城市与足迹详情"
       >
         <div className="card-inner-header">
@@ -343,12 +380,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <Icon name="arrow-right" size={14} className="card-arrow-mini" />
           </div>
           <div className="footprint-subtitle">
-            已点亮 1 个国家，{footprints.length} 个城市 · {visitedProvinces.length} 个省份
+            已点亮 {footprints.length} 个城市 · {visitedProvinces.length} 个省份
           </div>
         </div>
 
         <div className="footprint-tags-row">
-          <span className="country-flag-icon">🇨🇳</span>
           <div className="provinces-chips">
             {visitedProvinces.slice(0, 5).map((prov, idx) => (
               <React.Fragment key={prov}>
@@ -358,23 +394,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             ))}
             {visitedProvinces.length > 5 && <span className="province-chip">+{visitedProvinces.length - 5}</span>}
           </div>
-        </div>
-      </div>
-
-      {/* 我的采集卡片 */}
-      <div
-        className="profile-collection-card"
-        role="button"
-        tabIndex={0}
-        onClick={() => setActiveModal('collection')}
-        title="点击查看收藏的电子票券与认证证书"
-      >
-        <div className="collection-card-title">
-          <span>我的采集 · {collectionPasses.length}</span>
-          <Icon name="arrow-right" size={14} className="card-arrow-mini" />
-        </div>
-        <div className="collection-card-desc">
-          景点纪念票根、电子手账徽章与行程判官认证文件
         </div>
       </div>
 
@@ -401,6 +420,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       )}
 
       {/* 线路预订入口：跳转到独立预订页 */}
+      {(!isLoggedIn || onOpenNotifications) && <button type="button" className="booking-launch-card" onClick={() => isLoggedIn ? onOpenNotifications?.() : onOpenLogin?.()}>
+        <Icon name="bell" size={18} /> 通知中心{unread > 0 && <strong aria-label={`${unread} 条未读通知`}> ● {unread}</strong>}
+      </button>}
       <button type="button" className="booking-launch-card" onClick={onOpenBooking}>
         <span className="booking-launch-icon" aria-hidden="true"><Icon name="ticket" size={20} /></span>
         <span className="booking-launch-copy">
@@ -457,7 +479,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             {/* 收藏列表 */}
             <div className="modal-scroll-list">
               {filteredFavorites.length === 0 ? (
-                <div className="modal-empty-state">暂无该分类的收藏内容</div>
+                <div className="modal-empty-state">
+                  <p>{favorites.length ? '这个分类还没有收藏。' : '在探索页的地点和推荐线路上点「收藏」，就会出现在这里。'}</p>
+                  <button type="button" className="order-btn" onClick={onOpenExplore}>去探索</button>
+                  <button type="button" className="order-btn" onClick={onOpenBooking}>选线路</button>
+                </div>
               ) : (
                 filteredFavorites.map((item) => (
                   <div key={item.id} className="profile-fav-card">
@@ -475,12 +501,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       >
                         取消收藏
                       </button>
+                      {item.canShare && <button type="button" onClick={async () => {
+                        try { await request(`/favorites/${item.id}`,'PATCH',{is_public:!item.isPublic}); refreshCenter(); }
+                        catch (error) { showToast(error instanceof Error ? error.message : '更新失败'); }
+                      }}>{item.isPublic ? '设为私密' : '公开收藏'}</button>}
                       <button
                         type="button"
                         className="btn-plan-fav"
                         onClick={() => handleLaunchAgent(item.planPrompt)}
                       >
-                        <span><Icon name="sparkles" size={14} /> 让智能体规划</span>
+                        <span><Icon name="sparkles" size={14} /> 规划这些地点</span>
                         <Icon name="arrow-right" size={14} />
                       </button>
                     </div>
@@ -500,7 +530,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <div className="profile-modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header-row">
               <div className="modal-title-box">
-                <h3 className="modal-title"><Icon name="bell" size={17} className="modal-title-icon" />我的订阅与实时预警雷达</h3>
+                <h3 className="modal-title"><Icon name="bell" size={17} className="modal-title-icon" />我的订阅</h3>
                 <span className="modal-badge-count">
                   {subscriptions.filter((s) => s.enabled).length} 个开启中
                 </span>
@@ -509,10 +539,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </div>
 
             <p className="modal-intro-text">
-              由行程判官与全网出行 API 协同监控，第一时间捕获索道维保、降价优惠与气象路况。
+              可以在探索页订阅城市或推荐线路，也可以在这里直接添加城市。
             </p>
 
             <div className="modal-scroll-list">
+              <form onSubmit={async event => {
+                event.preventDefault();
+                if (!topic.trim()) return;
+                try { await addSubscription('CITY',topic.trim()); setTopic(''); refreshCenter(); }
+                catch (error) { showToast(error instanceof Error ? error.message : '添加失败'); }
+              }}>
+                <input value={topic} onChange={e => setTopic(e.target.value)} maxLength={50} placeholder="输入城市名称" aria-label="订阅城市" />
+                <button type="submit" disabled={!topic.trim()}>添加订阅</button>
+              </form>
+              {!centerLoading && subscriptions.length===0 && (
+                <div className="modal-empty-state">
+                  <p>还没有订阅，可以去探索看看感兴趣的城市和线路。</p>
+                  <button type="button" className="order-btn" onClick={onOpenExplore}>去探索</button>
+                </div>
+              )}
               {subscriptions.map((sub) => (
                 <div key={sub.id} className="profile-sub-card">
                   <div className="sub-card-header">
@@ -533,9 +578,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <div className="sub-card-footer">
                     <span className={`sub-status-indicator ${sub.enabled ? 'active' : 'inactive'}`}>
                       {sub.enabled ? (
-                        <><span className="status-dot" style={{ background: '#10b981' }} />正在后台实时监控</>
+                        <><span className="status-dot" style={{ background: '#10b981' }} />已开启</>
                       ) : (
-                        <><span className="status-dot" style={{ background: '#9ca3af' }} />监控已暂停</>
+                        <><span className="status-dot" style={{ background: '#9ca3af' }} />已暂停</>
                       )}
                     </span>
                     <button
@@ -543,8 +588,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       className="btn-check-radar"
                       onClick={() => handleLaunchAgent(sub.checkPrompt)}
                     >
-                      <span>查看今日情报 <Icon name="arrow-right" size={13} /></span>
+                      <span>了解目的地 <Icon name="arrow-right" size={13} /></span>
                     </button>
+                    <button type="button" onClick={async ()=>{
+                      try { await request(`/subscriptions/${sub.id}`,'DELETE',{}); refreshCenter(); }
+                      catch (error) { showToast(error instanceof Error ? error.message : '取消失败'); }
+                    }}>取消订阅</button>
                   </div>
                 </div>
               ))}
@@ -568,10 +617,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </div>
 
             <div className="footprint-stats-summary-bar">
-              <div className="fp-summary-item">
-                <div className="fp-num">1</div>
-                <div className="fp-label">国家/地区</div>
-              </div>
               <div className="fp-summary-item">
                 <div className="fp-num">{visitedProvinces.length}</div>
                 <div className="fp-label">省份点亮</div>
@@ -627,9 +672,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             )}
 
             <div className="modal-scroll-list">
+              {!centerLoading && footprints.length===0 && <p>还没有打卡记录。</p>}
               {footprints.map((fp) => (
                 <div key={fp.id} className="footprint-timeline-item">
-                  <div className="fp-flag-avatar">{fp.countryCode}</div>
+                  <Icon name="map-pin" size={17} className="fp-location-icon" />
                   <div className="fp-info-content">
                     <div className="fp-city-row">
                       <span className="fp-city-name">{fp.cityName}</span>
@@ -646,77 +692,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       )}
 
       {/* ========================================================
-          弹窗 4：【我的采集】（Collection & Digital Passes）
-         ======================================================== */}
-      {activeModal === 'collection' && (
-        <div className="profile-modal-backdrop" onClick={() => setActiveModal(null)}>
-          <div className="profile-modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header-row">
-              <div className="modal-title-box">
-                <h3 className="modal-title"><Icon name="ticket" size={17} className="modal-title-icon" />我的采集与电子票夹</h3>
-                <span className="modal-badge-count">{collectionPasses.length} 张凭证</span>
-              </div>
-              <button type="button" className="btn-modal-close" onClick={() => setActiveModal(null)} aria-label="关闭弹窗"><Icon name="close" size={16} /></button>
-            </div>
-
-            <p className="modal-intro-text">
-              沉淀您在每一次旅途中的纪念票根、电子徽章与行程判官官方认证档案。
-            </p>
-
-            <div className="modal-scroll-list">
-              {collectionPasses.map((pass) => (
-                <div
-                  key={pass.id}
-                  className={`profile-pass-ticket-card ${selectedPass?.id === pass.id ? 'active-ticket' : ''}`}
-                  onClick={() => setSelectedPass(selectedPass?.id === pass.id ? null : pass)}
-                >
-                  <div className="pass-ticket-main">
-                    <div className="pass-type-badge">{pass.passType}</div>
-                    <h4 className="pass-ticket-title">{pass.title}</h4>
-                    <p className="pass-ticket-highlight">{pass.highlight}</p>
-                    <div className="pass-meta-row">
-                      <span className="pass-serial">凭据号: {pass.serialNumber}</span>
-                      <span className="pass-date">签发: {pass.issueDate}</span>
-                    </div>
-                  </div>
-                  <div className="pass-ticket-stub">
-                    <div className="stub-notch-top"></div>
-                    <div className="stub-status-pill">{pass.statusText}</div>
-                    <div className="stub-action-tip">{selectedPass?.id === pass.id ? '已展开' : '查看认证'}</div>
-                    <div className="stub-notch-bottom"></div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {selectedPass && (
-              <div className="pass-expanded-credential">
-                <div className="credential-box-title"><Icon name="shield" size={15} /> 智能凭证链验真信息</div>
-                <div className="credential-row">
-                  <span>凭据唯一识别号：</span>
-                  <code>{selectedPass.serialNumber}</code>
-                </div>
-                <div className="credential-row">
-                  <span>生效状态：</span>
-                  <span className="text-success-green">{selectedPass.statusText} (官方哈希认证)</span>
-                </div>
-                <button
-                  type="button"
-                  className="btn-copy-credential"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(selectedPass.serialNumber);
-                    showToast('已复制凭据号到剪贴板');
-                  }}
-                >
-                  复制凭证号
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================
           弹窗 5：【设置与偏好】（Settings Modal）
          ======================================================== */}
       {activeModal === 'settings' && (
@@ -728,7 +703,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </div>
 
             <div className="settings-section-block">
-              <div className="settings-section-title">智能体规划偏好引擎</div>
+              <div className="settings-section-title">旅行偏好</div>
 
               <div className="setting-toggle-row">
                 <div className="setting-toggle-label">
@@ -795,15 +770,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </div>
             </div>
 
-            <div className="settings-section-block">
-              <div className="settings-section-title">系统与缓存</div>
-              <button type="button" className="btn-clean-cache-action" onClick={handleClearCache}>
-                <span><Icon name="trash" size={15} /> 清理本地行程缓存与配置</span>
-              </button>
-              <div className="app-version-footer">
-                旅行智能体 & 行程判官引擎 v2.4.0 (Build 20261115)
-              </div>
-            </div>
           </div>
         </div>
       )}

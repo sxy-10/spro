@@ -39,7 +39,7 @@ export interface TabDescriptor {
 export const TAB_CATALOG: readonly TabDescriptor[] = [
   { key: 'plan', label: '计划', icon: 'home' },
   { key: 'itinerary', label: '行程', icon: 'calendar' },
-  { key: 'agent', label: '智能体', icon: 'sparkles' },
+  { key: 'agent', label: '旅行助手', icon: 'sparkles' },
   { key: 'explore', label: '探索', icon: 'compass' },
   { key: 'profile', label: '我的', icon: 'user' }
 ] as const;
@@ -95,6 +95,7 @@ const FRONT_MENU_ALIASES: Record<FrontTabKey, readonly string[]> = {
   profile: ['/app/profile', 'app:profile', 'c:profile', 'tab:profile'],
   // S1：我的订单是「我的」下的下钻页，不占底部 5 个主 Tab
   orders: ['/app/orders', 'app:orders', 'c:orders', 'tab:orders'],
+  notifications: [],
   booking: ['/app/booking', 'app:booking', 'c:booking', 'tab:booking']
 };
 
@@ -174,6 +175,8 @@ export const deriveAllowedScreens = (
     ...deriveVisibleTabs(permissions, isLoggedIn).map((tab) => tab.key),
     ...DRILLDOWN_SCREEN_KEYS
   ]);
+  const notificationMenu = flattenMenus(permissions?.menus ?? []).some(menu => menu.code === 'notification:query');
+  if (isLoggedIn && (notificationMenu || hasAnyPermissionCode(permissions, ['notification:query']))) screens.add('notifications');
   return [...screens] as ActiveTabKey[];
 };
 

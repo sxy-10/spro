@@ -49,7 +49,10 @@ if (!token) {
 const host = args.host ?? '127.0.0.1';
 const port = Number(args.port ?? 3001);
 const pingSeconds = Number(args.ping ?? 30);
-const stopAfterSeconds = Number(args.stopAfter ?? 35);
+// 文档与示例都写 `--stop-after=35`，解析后 key 是 'stop-after'；
+// 这里原先只读 args.stopAfter（驼峰），于是命令行传的值被静默忽略、永远走默认 35s，
+// 表现为「改了 --stop-after 却没有任何变化」。两种写法都收。
+const stopAfterSeconds = Number(args['stop-after'] ?? args.stopAfter ?? 35);
 const mode = args.mode ?? 'query';
 const overallTimeoutSeconds = Number(args.timeout ?? 90);
 /** 等 auth_ok 的上限：超过就判定握手失败 */

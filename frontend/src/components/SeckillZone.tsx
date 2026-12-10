@@ -359,7 +359,7 @@ export function SeckillZone({
       )}
 
       <p className="seckill-zone-foot">
-        <Icon name="flame" size={13} /> Redis Lua 原子预扣 + Stream 异步建单，价格与名额以服务端场次为准。
+        <Icon name="flame" size={13} /> 价格和余位以当前场次为准。
       </p>
 
       {renderSessionList()}

@@ -73,6 +73,8 @@ export declare class AuthExpiredError extends ApiError {
 }
 
 export interface RequestOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
   /** 幂等键，重试同一个业务时传同一个值 */
   idempotencyKey?: string;
   /** 额外请求头（如 X-Captcha-Id） */

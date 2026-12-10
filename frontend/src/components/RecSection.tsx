@@ -11,6 +11,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { request } from '../lib/http';
+import { track } from '../lib/track';
 import './RecSection.css';
 
 export interface RecItem {
@@ -39,6 +40,8 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6 }) =
   const [source, setSource] = useState<'profile' | 'hot'>('hot');
   const [loading, setLoading] = useState(true);
   const mountedRef = useRef(true);
+  const shown=useRef(new Set<string>());
+  const section=useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -60,6 +63,22 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6 }) =
     };
   }, []);
 
+  useEffect(()=>{
+    const target=section.current;
+    if(!target || !items.length) return;
+    const observer=new IntersectionObserver(entries=>{
+      if (!entries.some(entry=>entry.isIntersecting)) return;
+      items.slice(0,limit).forEach(item=>{
+        if(shown.current.has(item.itemId)) return;
+        shown.current.add(item.itemId);
+        track('impression','PRODUCT',item.itemId,{source:'recommendation'});
+      });
+      observer.disconnect();
+    },{threshold:0.25});
+    observer.observe(target);
+    return ()=>observer.disconnect();
+  },[items,limit]);
+
   if (loading) {
     return (
       <div className="rec-section" aria-busy="true">
@@ -80,18 +99,18 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6 }) =
   const visible = items.slice(0, limit);
 
   return (
-    <div className="rec-section">
+    <div className="rec-section" ref={section}>
       <div className="rec-section-head">
         <span className="rec-title">为你推荐</span>
         <span className="rec-reason-tag">{source === 'profile' ? '根据你的浏览与收藏' : '当前热门'}</span>
       </div>
       <div className="rec-track">
         {visible.map((item) => (
+          <article className="rec-interest-card" key={item.itemId}>
           <button
-            key={item.itemId}
             type="button"
             className="rec-card"
-            onClick={() => onSelect?.(item)}
+            onClick={() => {track('click','PRODUCT',item.itemId,{source:'recommendation'});onSelect?.(item);}}
             title={`${item.title} · ${item.reason}`}
           >
             <div className="rec-cover">
@@ -106,6 +125,7 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6 }) =
               <span className="rec-card-reason">{item.reason}</span>
             </div>
           </button>
+          </article>
         ))}
       </div>
     </div>

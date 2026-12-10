@@ -18,3 +18,5 @@
 在 `frontend/.env.local` 设置 `VITE_API_BASE_URL=http://电脑局域网IP:3001`，执行同步命令后重新安装。手机和电脑需互通，后端监听可访问的网卡并放通端口。后端 `CORS_ORIGINS` 包含 `https://localhost`。生产环境使用 HTTPS。
 
 生成调试 APK：在 Android Studio 选择 Build > Build APK(s)，或在本目录执行 `gradlew.bat assembleDebug`。APK 位于 `app/build/outputs/apk/debug/`。
+
+「探索」地图使用高德 Web 端 JS API。在 `frontend/.env.local` 配置 `VITE_AMAP_KEY` 和 `VITE_AMAP_SECURITY_CODE` 后重新构建并安装 APK。Gradle 会在打包时生成地图配置，普通的网页资源同步不会覆盖它。

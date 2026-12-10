@@ -7,7 +7,6 @@
  *   3. 打印版：有 planId 时先向后端要 PRINT 版文本（与落库 content 一致），
  *      再打开打印窗口调用 window.print；无 planId 时直接用当前文本。
  *
- * recordId 有值时说明 exports_record 已落库，弹层里给出可核对编号。
  */
 import React, { useState } from 'react';
 import { Icon } from './Icon';
@@ -19,7 +18,6 @@ interface ExportModalProps {
   exportContent: string;
   planId?: string;
   planTitle?: string;
-  recordId?: string;
 }
 
 const escapeHtml = (text: string): string =>
@@ -54,8 +52,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onClose,
   exportContent,
   planId,
-  planTitle,
-  recordId
+  planTitle
 }) => {
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState<'copy' | 'download' | 'print' | null>(null);
@@ -136,19 +133,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       <div className="export-modal-container" onClick={(e) => e.stopPropagation()}>
         <div className="export-modal-header">
           <div className="export-modal-title-box">
-            <h3 className="export-modal-title">导出出行方案</h3>
+            <h3 className="export-modal-title">分享行程</h3>
             {planTitle && <p className="export-modal-subtitle">{planTitle}</p>}
           </div>
-          <button type="button" className="btn-close-modal" onClick={onClose} aria-label="关闭导出窗口">
+          <button type="button" className="btn-close-modal" onClick={onClose} aria-label="关闭分享窗口">
             <Icon name="close" size={16} />
           </button>
         </div>
 
-        {(recordId || planId) && (
-          <div className="export-record-badge">
-            {recordId ? `已写入 export_record #${recordId}` : '方案尚未落库：当前为本地排版预览'}
-          </div>
-        )}
+        <div className="export-record-badge">
+          {planId ? '已保存到我的行程' : '已保存在这台设备'}
+        </div>
 
         <div className="export-modal-body">
           <pre className="export-markdown-content">{exportContent}</pre>

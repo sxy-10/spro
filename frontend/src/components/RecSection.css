@@ -108,6 +108,26 @@
   border: none;
 }
 
+.rec-interest-card {
+  position: relative;
+  flex: 0 0 132px;
+  border: 1px solid #e4ece6;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.rec-interest-card .rec-card {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.rec-interest-card .rec-cover {
+  width: 100%;
+}
+
 @keyframes rec-shimmer {
   0% { background-position: 100% 50%; }
   100% { background-position: 0 50%; }

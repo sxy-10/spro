@@ -250,7 +250,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
   // 快捷咨询话术
   const quickPrompts = useMemo(
     () => [
-      '我想定制一条0回头路的云南5日深度游',
+      '我想规划一趟云南 5 日游',
       '请问秒杀专区路线包含接送机和景点门票吗？',
       '如果因突发天气原因无法出行，退改签规则如何？',
       '帮我推荐适合带老人小孩的休闲线路'
@@ -277,18 +277,17 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
            </div>
            <div className="advisor-text-meta">
              <div className="advisor-name-row">
-               <h3 className="advisor-title">专属行程顾问 · 小程</h3>
-               <span className="badge-advisor-tag">认证管家</span>
+               <h3 className="advisor-title">客服小程</h3>
              </div>
              <div className="advisor-subline">
                {connectionStatus === 'connected' && (
-                 <span className="status-label connected"><span className="status-dot" style={{ background: '#10b981' }} />WS 实时在线 · 毫秒直连</span>
+                 <span className="status-label connected"><span className="status-dot" style={{ background: '#10b981' }} />已连接</span>
                )}
                {connectionStatus === 'degraded_polling' && (
-                 <span className="status-label polling"><span className="status-dot" style={{ background: '#f59e0b' }} />降级长轮询中 (/v1/im/poll)</span>
+                 <span className="status-label polling"><span className="status-dot" style={{ background: '#f59e0b' }} />连接不稳定</span>
                )}
                {connectionStatus === 'reconnecting' && (
-                 <span className="status-label reconnecting"><span className="status-dot" style={{ background: '#ea580c' }} />网络波动，正在退避重连...</span>
+                 <span className="status-label reconnecting"><span className="status-dot" style={{ background: '#ea580c' }} />连接中断，正在重连…</span>
                )}
                {connectionStatus === 'connecting' && (
                  <span className="status-label connecting"><Icon name="clock" size={12} />连接中...</span>
@@ -317,7 +316,6 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
                <Icon name="sparkles" size={14} /> 切回AI
              </button>
            )}
-           <span className="conv-id-pill">{convId ? `会话 #${convId}` : '会话建立中'}</span>
          </div>
        </header>
  
@@ -341,9 +339,6 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
  
        {/* 消息滚动流 */}
        <div className="consult-message-list">
-         <div className="message-notice-pill">
-           🔒 专属加密实时会话 · 顾问平均响应时间 &lt; 15秒
-         </div>
  
          {/* 顾问欢迎卡片 */}
          <div className="consult-bubble-row advisor-row">
@@ -388,7 +383,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
                          </span>
                        )}
                        {item.status === 'sent' && (
-                         <span className="status-sent-check" title="已落库送达">
+                         <span className="status-sent-check" title="已发送">
                            <Icon name="check" size={12} /> 已送达
                          </span>
                        )}
@@ -397,7 +392,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
                            type="button"
                            className="status-retry-btn"
                            onClick={() => handleRetry(item)}
-                           title="3秒未收到ACK回执，点击使用相同 clientMsgId 重发"
+                           title="发送失败，点击重发"
                          >
                            <Icon name="warning" size={12} /> 发送失败 · 点击重发
                          </button>

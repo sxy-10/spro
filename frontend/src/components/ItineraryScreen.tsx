@@ -1,23 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { DetailedItinerary } from '../types';
-import { Icon, type IconName } from './Icon';
-
-/** 把数据层遗留的天气 Emoji 映射到统一线性图标，未知值保留原文本。 */
-const weatherIconName = (value?: string): IconName | null => {
-  if (!value) return null;
-  if (value.includes('❄')) return 'snowy';
-  if (value.includes('☀') || value.includes('🌤')) return 'sunny';
-  if (value.includes('☁') || value.includes('⛅')) return 'cloudy';
-  return null;
-};
+import { Icon } from './Icon';
+import { addFavorite } from '../lib/userCenter';
+import { isLoggedIn } from '../lib/session';
+import { isExamplePlan } from '../lib/itineraries';
 
 interface ItineraryScreenProps {
   itinerary: DetailedItinerary;
   onBackClick: () => void;
+  onCreatePlan?: () => void;
   onExportClick: () => void;
   onReorderClick: () => void;
   onSaveEdit?: (updated: { title: string; budgetSummaryRmb: number; subTagText: string }) => void;
   isReordering?: boolean;
+  isExporting?: boolean;
+  notice?: string;
   /** 带着当前方案去问人工顾问（转化入口：看完排期当场就能咨询/预订） */
   onConsultClick?: () => void;
 }
@@ -25,18 +22,19 @@ interface ItineraryScreenProps {
 export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   itinerary,
   onBackClick,
+  onCreatePlan,
   onExportClick,
   onReorderClick,
   onSaveEdit,
   isReordering = false,
+  isExporting = false,
+  notice,
   onConsultClick
 }) => {
-  // 初始优先选中 D2（原型设计默认高亮），若该方案无 D2 则自动对齐到首个可用天
-  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(() => {
-    const days = itinerary?.days ?? [];
-    if (days.some((d) => d.dayIndex === 2)) return 2;
-    return days[0]?.dayIndex ?? 1;
-  });
+  const isExample = isExamplePlan(itinerary);
+  const [favoriteNotice,setFavoriteNotice]=useState('');
+  const [favoritePending,setFavoritePending]=useState(false);
+  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(() => itinerary.days[0]?.dayIndex ?? 1);
 
   // 监听行程切换，确保选中的天数在当前行程的合法区间内
   useEffect(() => {
@@ -93,15 +91,31 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         </button>
         <div className="itinerary-screen-title">{itinerary?.title || '旅行规划方案'}</div>
         <div className="itinerary-nav-actions">
-          <button type="button" className="btn-nav-action-text" onClick={onExportClick}>导出</button>
-          <button type="button" className="btn-nav-action-text" onClick={handleOpenEdit}>
+          {isLoggedIn() && itinerary.planId && /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(itinerary.planId) && (
+            <button type="button" className="btn-nav-action-text" disabled={favoritePending} onClick={async ()=>{
+              setFavoritePending(true);
+              try {await addFavorite('ITINERARY',itinerary.planId!);setFavoriteNotice('已收藏行程');}
+              catch(error){setFavoriteNotice(error instanceof Error ? error.message : '收藏失败');}
+              finally{setFavoritePending(false);}
+            }}>收藏</button>
+          )}
+          <button type="button" className="btn-nav-action-text" onClick={onExportClick} disabled={isReordering || isExporting}>保存</button>
+          <button type="button" className="btn-nav-action-text" onClick={handleOpenEdit} disabled={isReordering || isExporting}>
             编辑
           </button>
         </div>
       </div>
+      {favoriteNotice && <p role="status">{favoriteNotice}</p>}
+      {notice && <p className="itinerary-operation-notice" role="status">{notice}</p>}
 
       {/* 核心可滚动区 */}
       <div className="itinerary-scroll-area">
+        {isExample && (
+          <div className="itinerary-example-note">
+            <div><strong>示例行程</strong><p>车次和费用仅供参考。</p></div>
+            {onCreatePlan && <button type="button" className="order-btn" onClick={onCreatePlan}>规划我的行程</button>}
+          </div>
+        )}
         {/* 墨绿色方案概览卡片 */}
         <div className="itinerary-hero-card">
           <div className="hero-subtag-text">{itinerary?.subTagText}</div>
@@ -110,58 +124,42 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
           <div className="hero-metrics-columns">
             <div className="metric-col-item">
               <div className="metric-value-text">{itinerary?.durationSummary || '5天4晚'}</div>
-              <div className="metric-label-text">时间周期</div>
+              <div className="metric-label-text">出游天数</div>
             </div>
             <div className="metric-col-item">
               <div className="metric-value-text">
-                {itinerary?.isEstimated ? '约 ' : ''}¥{(itinerary?.budgetSummaryRmb ?? 0).toLocaleString()}
+                约 ¥{(itinerary?.budgetSummaryRmb ?? 0).toLocaleString()}
               </div>
-              <div className="metric-label-text">{itinerary?.isEstimated ? '总预算 (含估算)' : '总预算 (未超支)'}</div>
-            </div>
-            <div className="metric-col-item">
-              <div className="metric-value-text">{itinerary?.judgeOptimalityScore || '0回头路'}</div>
-              <div className="metric-label-text">判官合理度 100%</div>
+              <div className="metric-label-text">预估预算</div>
             </div>
           </div>
         </div>
 
-        {/* 行程判官认证条 */}
         <div className="judge-verified-card">
           <div className="judge-verified-left">
             <div className="judge-verified-title">
-              <Icon name="shield" size={16} className="shield-icon" />
-              <span>{itinerary?.judgeCertification?.statusTitle || '行程判官认证：无硬伤'}</span>
+              <Icon name="calendar" size={16} />
+              <span>出发前确认</span>
             </div>
             <div className="judge-verified-desc">
-              {itinerary?.judgeCertification?.detailMessage || '路线闭环顺畅，无折返拉扯。'}
+              请确认景点开放时间、预约要求、交通班次和天气。
             </div>
-          </div>
-          <div className="judge-stamp-badge">
-            <div className="stamp-inner-text">已认证</div>
-            <div className="stamp-sub-text">判官</div>
           </div>
         </div>
 
         {/* 天数导航胶囊 Tab 条 */}
-        <div className="day-tabs-slider">
+        <div className="day-tabs-slider" role="group" aria-label="按天查看每日安排">
           {safeDays.map((day) => {
             const isDayActive = day.dayIndex === selectedDayIndex;
             return (
               <button
                 key={day.dayIndex}
                 type="button"
+                aria-pressed={isDayActive}
                 className={`day-tab-pill ${isDayActive ? 'day-tab-pill-active' : ''}`}
                 onClick={() => setSelectedDayIndex(day.dayIndex)}
               >
                 <span className="pill-title">{day.dayLabel}</span>
-                <span className="pill-weather">
-                  {day.temperatureText}{' '}
-                  {weatherIconName(day.weatherIcon) ? (
-                    <Icon name={weatherIconName(day.weatherIcon)!} size={13} />
-                  ) : (
-                    day.weatherIcon
-                  )}
-                </span>
               </button>
             );
           })}
@@ -206,12 +204,12 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
 
       {/* 底部悬浮操作按钮条 */}
       <div className="itinerary-bottom-floating-bar">
-        <button type="button" className="btn-ai-reorder" onClick={onReorderClick} disabled={isReordering}>
+        <button type="button" className="btn-ai-reorder" onClick={onReorderClick} disabled={isReordering || isExporting}>
           <Icon name="sparkles" size={16} className="ai-wand-icon" />
-          <span>{isReordering ? '正在重排排布...' : 'AI 一键重新排布'}</span>
+          <span>{isReordering ? '正在重新规划…' : '重新规划'}</span>
         </button>
-        <button type="button" className="btn-export-secondary" onClick={onExportClick}>
-          导出方案
+        <button type="button" className="btn-export-secondary" onClick={onExportClick} disabled={isReordering || isExporting}>
+          {isExporting ? '保存中…' : '保存行程'}
         </button>
         {onConsultClick && (
           <button type="button" className="btn-consult-advisor" onClick={onConsultClick}>
