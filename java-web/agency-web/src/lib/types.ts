@@ -522,3 +522,152 @@ export interface PermissionsPayload {
   buttons: PermissionButton[]
   total: number
 }
+
+/* ==================== B 端：导游管理（S3） ==================== */
+
+export interface GuideRow {
+  id: string
+  guide_id: string
+  agency_id: string
+  name: string
+  gender: '男' | '女'
+  /** Node 已脱敏：138****1234 */
+  masked_phone: string | null
+  license_no: string
+  specialty: string | null
+  bio: string | null
+  status: 'ACTIVE' | 'DISABLED'
+  team_count: number
+  rating: number
+  created_at: string
+  updated_at: string
+}
+
+/* ==================== B 端：团队管理（S3） ==================== */
+
+export type TeamStatus = 'RECRUITING' | 'FULL' | 'DEPARTED' | 'FINISHED'
+
+export interface TeamRow {
+  id: string
+  team_id: string
+  team_no: string
+  agency_id: string
+  route_id: string
+  route_title: string | null
+  travel_date: string
+  guide_id: string | null
+  guide_name: string | null
+  max_members: number
+  member_count: number
+  status: TeamStatus
+  remark: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface TeamMember {
+  id: string
+  order_id: string
+  order_no: string | null
+  member_name: string
+  /** Node 已脱敏 */
+  member_phone: string | null
+  people_count: number
+}
+
+/* ==================== B 端：AI 行程规划（S3） ==================== */
+
+export interface PlanRow {
+  plan_id: string
+  title: string
+  status: 'DRAFT' | 'PLANNING' | 'PENDING_CONFIRM' | 'OPTIMIZING' | 'CONFIRMED' | 'EXPORTED' | 'ARCHIVED'
+  version: number
+  days_count: number
+  nights_count: number
+  start_date: string | null
+  end_date: string | null
+  total_budget_rmb: string
+  is_estimated: boolean
+  created_at: string
+}
+
+export interface PlanActivity {
+  timeString?: string
+  badgeText?: string
+  category: 'transport' | 'meal' | 'attraction' | 'hotel' | 'notice'
+  title: string
+  subTitle?: string
+  description?: string
+  metricsText?: string
+  highlightReason?: string
+}
+
+export interface PlanDay {
+  dayIndex: number
+  dayLabel: string
+  cityTheme: string
+  weatherText?: string
+  temperatureText?: string
+  items: PlanActivity[]
+}
+
+/** planner 原生 day（snake_case snapshot）——/v1/plans 详情真实返回的结构。 */
+export interface RawPlanDay {
+  day_index: number
+  city_name: string
+  theme_title?: string
+  date_string?: string
+  morning_activities?: Array<{ attraction_name: string; recommended_reason?: string; booking_notice?: string; suggested_duration_hours?: number }>
+  afternoon_activities?: Array<{ attraction_name: string; recommended_reason?: string; booking_notice?: string; suggested_duration_hours?: number }>
+  evening_activities?: Array<{ attraction_name: string; recommended_reason?: string; booking_notice?: string; suggested_duration_hours?: number }>
+  meals?: Array<{ meal_type: string; restaurant_name: string; reason?: string; average_cost_rmb?: string; specialty_dishes?: string[] }>
+  transfers?: Array<{ transport_mode?: string; origin?: string; destination?: string; estimated_duration_minutes?: number; estimated_cost_rmb?: string; transfer_tips?: string }>
+  accommodation?: { hotel_name?: string; location_summary?: string }
+  daily_tips?: string[]
+}
+
+/**
+ * GET /api/agency/plans/{id} 的 detail 原始返回：Node planDetail 直接返回 planner 原生 snapshot
+ * （snake_case），没有经过 C 端 aiAgentRouter 的 appItinerary 转换。
+ * 注意其 days 是 RawPlanDay[]（含 morning_activities/meals/transfers 等），不是展示结构。
+ */
+export interface RawPlanDetail {
+  plan_id: string
+  version: number
+  status: string
+  is_estimated: boolean
+  plan_title?: string
+  summary_description?: string
+  estimated_total_budget_rmb?: string
+  budget_breakdown?: Record<string, string>
+  user_preference?: {
+    travel_style?: string
+    days_count?: number
+    nights_count?: number
+    departure_city?: string
+    destination_cities?: string[]
+    budget_total_rmb?: string
+    additional_requirements?: string
+  }
+  start_date?: string
+  end_date?: string
+  days: RawPlanDay[]
+  app_itinerary?: unknown
+  source_plan_id?: string
+}
+
+/** 展示结构：由 toPlanDisplay(raw) 归一后供页面渲染。 */
+export interface PlanDetail {
+  plan_id: string
+  version: number
+  status: string
+  is_estimated: boolean
+  title?: string
+  sub_tag_text?: string
+  route_text?: string
+  duration_summary?: string
+  budget_summary_rmb?: number
+  days: PlanDay[]
+  /** 导出落库用的原始 snapshot（未转换） */
+  raw?: RawPlanDetail
+}

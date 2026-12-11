@@ -59,7 +59,7 @@ class NodeApiClientTest {
                 .build();
         // baseUrl 必须交给 NodeApiClient：它要把相对 path 拼成绝对 URI，
         // 否则 RestClient.uri(相对URI) 会抛 "URI with undefined scheme"
-        NodeProperties properties = new NodeProperties(baseUrl, Duration.ofSeconds(1), readTimeout);
+        NodeProperties properties = new NodeProperties(baseUrl, Duration.ofSeconds(1), readTimeout, readTimeout);
         return new NodeApiClient(restClient, new RequestSigner(), properties);
     }
 

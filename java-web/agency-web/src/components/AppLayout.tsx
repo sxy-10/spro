@@ -24,6 +24,9 @@ import {
   FileTextOutlined,      // ← 追加（S3 系统日志）
   SearchOutlined,        // ← 追加（S3 全文搜索）
   FireOutlined,          // ← 追加（S1 秒杀活动）
+  SolutionOutlined,      // ← 追加（S3 导游管理）
+  ApartmentOutlined,     // ← 追加（S3 团队管理）
+  BulbOutlined,          // ← 追加（S3 AI 规划）
 } from '@ant-design/icons'
 import { useAuth } from '../lib/auth'
 
@@ -52,6 +55,10 @@ const AGENCY_MENU = [
     label: '实时大屏',
     code: 'analytics:live:query',
   },
+  // S3：导游/团队三层补齐 + AI 规划页（分工外补做），权限码与 Node requireAction 同码
+  { key: '/agency/guides', icon: <SolutionOutlined />, label: '导游管理', code: 'guide:guide:query' },
+  { key: '/agency/teams', icon: <ApartmentOutlined />, label: '团队管理', code: 'team:team:query' },
+  { key: '/agency/plans', icon: <BulbOutlined />, label: 'AI 规划', code: 'itinerary:plan:query' },
 ]
 
 /** 平台端菜单：入口是否出现由权限码决定（与 Node requireAction 一一对应）。

@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -44,12 +46,24 @@ public class NodeApiClient {
     private static final String EMPTY_BODY = "{}";
 
     private final RestClient client;
+    /** AI 规划等长耗时接口的专用客户端（读超时放宽），未注入时退化为 client。 */
+    private final RestClient longClient;
     private final RequestSigner signer;
     /** Node 基址（去掉尾部斜杠），用于把相对 path 拼成绝对 URI。 */
     private final String baseUrl;
 
+    /** 测试用的三参数构造器：长耗时链路退化为普通 client。 */
     public NodeApiClient(RestClient nodeRestClient, RequestSigner requestSigner, NodeProperties properties) {
+        this(nodeRestClient, nodeRestClient, requestSigner, properties);
+    }
+
+    /** Spring 注入：常规链路 3s，长耗时链路用 planRestClient。 */
+    @Autowired
+    public NodeApiClient(@Qualifier("nodeRestClient") RestClient nodeRestClient,
+                         @Qualifier("planRestClient") RestClient planRestClient,
+                         RequestSigner requestSigner, NodeProperties properties) {
         this.client = nodeRestClient;
+        this.longClient = planRestClient;
         this.signer = requestSigner;
         String configured = properties.baseUrl() == null ? "" : properties.baseUrl();
         this.baseUrl = configured.endsWith("/") ? configured.substring(0, configured.length() - 1) : configured;
@@ -62,6 +76,15 @@ public class NodeApiClient {
 
     public JsonNode post(String path, Object body, String token) {
         return call(HttpMethod.POST, path, body, token, Map.of(), true);
+    }
+
+    /** AI 规划生成等长耗时写请求：走放宽读超时的 client，签名/包络/重试规则不变。 */
+    public JsonNode postLong(String path, Object body, String token) {
+        return callOn(longClient, HttpMethod.POST, path, body, token, Map.of(), true);
+    }
+
+    public JsonNode patchLong(String path, Object body, String token) {
+        return callOn(longClient, HttpMethod.PATCH, path, body, token, Map.of(), true);
     }
 
     public JsonNode put(String path, Object body, String token) {
@@ -108,13 +131,19 @@ public class NodeApiClient {
 
     private JsonNode call(HttpMethod method, String path, Object body, String token,
                           Map<String, String> extraHeaders, boolean signed) {
+        return callOn(client, method, path, body, token, extraHeaders, signed);
+    }
+
+    /** 长耗时接口（AI 规划）走放宽读超时的 client，其余与普通调用完全一致。 */
+    private JsonNode callOn(RestClient http, HttpMethod method, String path, Object body, String token,
+                            Map<String, String> extraHeaders, boolean signed) {
         String bodyJson = body == null ? (signed ? EMPTY_BODY : null) : toJson(body);
         // 幂等键在进入重试循环前生成一次：重试必须复用同一个键，否则 Node 会当成两笔写。
         // 匿名 POST（如登录）同样落在 Node 的 write(...) 里，也要求 Idempotency-Key，因此只要带请求体就生成。
         String idempotencyKey = (signed || bodyJson != null) ? UUID.randomUUID().toString() : null;
 
         for (int attempt = 1; attempt <= 2; attempt++) {
-            RawResponse response = execute(method, path, bodyJson, token, extraHeaders, signed, idempotencyKey);
+            RawResponse response = executeOn(http, method, path, bodyJson, token, extraHeaders, signed, idempotencyKey);
             // 5xx 才重试，且只重试一次
             if (response.status() >= 500 && attempt == 1) {
                 log.warn("Node {} {} 返回 {}，150ms 后重试一次", method, path, response.status());
@@ -126,8 +155,8 @@ public class NodeApiClient {
         throw new NodeUnavailableException("Node 请求失败：" + method + " " + path, null);
     }
 
-    private RawResponse execute(HttpMethod method, String path, String bodyJson, String token,
-                                Map<String, String> extraHeaders, boolean signed, String idempotencyKey) {
+    private RawResponse executeOn(RestClient http, HttpMethod method, String path, String bodyJson, String token,
+                                  Map<String, String> extraHeaders, boolean signed, String idempotencyKey) {
         Map<String, String> headers = new LinkedHashMap<>(extraHeaders);
         if (token != null && !token.isBlank()) {
             headers.put("Authorization", "Bearer " + token);
@@ -151,7 +180,7 @@ public class NodeApiClient {
             //    直接抛 IllegalArgumentException: URI with undefined scheme（登录/验证码 500 就是这个）。
             // URI.create 只解析、不编码，正好保留各 controller 已用 URLEncoder 编好的 %XX。
             URI target = URI.create(baseUrl + path);
-            RestClient.RequestBodySpec spec = client.method(method).uri(target).headers(h -> headers.forEach(h::set));
+            RestClient.RequestBodySpec spec = http.method(method).uri(target).headers(h -> headers.forEach(h::set));
             if (bodyJson != null) {
                 spec = spec.contentType(MediaType.APPLICATION_JSON);
             }
