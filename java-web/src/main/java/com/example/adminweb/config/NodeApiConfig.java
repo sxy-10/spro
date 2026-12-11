@@ -40,6 +40,28 @@ public class NodeApiConfig {
                 .build();
     }
 
+    /**
+     * AI 规划专用 Node 客户端：读超时放宽到 plan-read-timeout。
+     *
+     * <p>Node 的 POST /v1/plans 会同步等 DeepSeek 生成完整行程（后端预算 90s），
+     * 常规 3s 读超时必然先触发 ResourceAccessException → 50300，而此时 Node 仍在写库，
+     * 造成"接口报失败、库里却有数据"的假象。长耗时接口必须走这条独立链路。
+     */
+    @Bean
+    public RestClient planRestClient(NodeProperties properties) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(properties.connectTimeout())
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(properties.planReadTimeout());
+
+        return RestClient.builder()
+                .baseUrl(properties.baseUrl())
+                .requestFactory(factory)
+                .build();
+    }
+
     @Bean
     public RequestSigner requestSigner() {
         return new RequestSigner();

@@ -44,6 +44,8 @@ app:
     base-url: ${NODE_BASE_URL:http://127.0.0.1:3001}
     connect-timeout: 2s
     read-timeout: 3s
+    # AI 规划生成要等 DeepSeek 出完整行程（后端 90s 预算），3s 会必现 50300。单独放宽这条链路。
+    plan-read-timeout: 120s
   # S4 新增：内部接口（T4 定时器 + T11 Java 侧配置）。
   # 密钥与出口白名单是这条链路的两把锁，缺一不可：
   #   1) secret 必须与 Node 的 INTERNAL_API_SECRET 完全一致（≥32 字符），只在服务端与

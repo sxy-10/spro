@@ -33,6 +33,10 @@ import NotFoundPage from './pages/error/NotFoundPage'
 import ComponentDemoPage from './pages/component-demo/ComponentDemoPage'
 import SearchPage from './pages/agency/SearchPage'
 import SearchAnalyticsPage from './pages/agency/SearchAnalyticsPage'
+import GuidesPage from './pages/agency/GuidesPage'
+import TeamsPage from './pages/agency/TeamsPage'
+import PlansPage from './pages/agency/PlansPage'
+import PlanDetailPage from './pages/agency/PlanDetailPage'
 
 /**
  * 路由结构：/login 独立，/agency/** 全部走 RequireAuth + AppLayout。
@@ -69,6 +73,11 @@ export default function App() {
         {/* 接待台与大屏都是"全幅"页面：AppLayout 对这两条路由取消 Content 内边距 */}
         <Route path="livedesk" element={<LiveDeskPage />} />
         <Route path="bigscreen" element={<BigScreenPage />} />
+        {/* S3：导游管理 / 团队管理 / AI 规划 */}
+        <Route path="guides" element={<GuidesPage />} />
+        <Route path="teams" element={<TeamsPage />} />
+        <Route path="plans" element={<PlansPage />} />
+        <Route path="plans/:id" element={<PlanDetailPage />} />
       </Route>
       {/* 平台端：只面向 SUPER_ADMIN；RequirePlatform 弹回无平台权限的账号（数据闸门在 Node 403） */}
       <Route
