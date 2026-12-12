@@ -604,6 +604,8 @@ const run = async () => {
     await applyFile(conn, '27_place_subscriptions.sql');
     // S3：给 AGENCY_ADMIN 补 itinerary:plan:* 授权（B 端 AI 规划页透传 /v1/plans 的前置）
     await applyFile(conn, '28_agency_plan_permission.sql');
+    // S4：补 comment:add 权限码（景点评价提交，两段码只能建成 MENU，见脚本头注释）
+    await applyFile(conn, '29_fix_comment_permission.sql');
 
     const [tables] = await conn.query<mysql.RowDataPacket[]>(
       'SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ?',

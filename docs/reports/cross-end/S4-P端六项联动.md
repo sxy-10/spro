@@ -8,8 +8,8 @@
 | AI 配置 / 审计 | `/platform/ai-service`；真实连接测试、配置保存、`sys_audit_log` | C `/ai/chat` 与 B `/agency/plans` 使用同一 provider 配置；检查生成 plan/session | P 端 GET/PUT/POST 路径存在；真实 key、配置变更生效和共同审计尚未实测 | 部分已补：成功分支已用一个 OpenAI 兼容的本地 mock 上游跑通（200/ok=true/14 ms）；真实 DeepSeek key 仍未配置，等价于「代码路径已验、外部依赖未验」 |
 | 退款 / 结算 | `/platform/orders`、`/platform/finance`；平台结算确认与退款列表 | C 退款申请、B 退款审批、平台流水及订单最终状态 | 财务页面有结算确认和退款只读查询；平台退款审批入口是否满足联动需另核，不能由只读列表推断已通过 | 已补：补齐 P 端审批 BFF + 页面按钮，C 申请 → P 待审 → P 通过/驳回全链路实跑，同一订单状态、金额、`payment_record`、名额回补逐项核对 |
 | 评价审核 | `/platform/audits` | C 端评价提交、B 端评分聚合 | 当前平台审核接口面向线路/特产；任务书中的评价审核域是否已落到 P 端需确认；不将线路审核等同评价审核 | 结论：C/P 两端都没有该对象（`order_review` 0 行且无审核列），本轮不实现，见文末「评价审核口径」 |
-| 通知 / 审计 | `/platform/system-meta` 审计日志读取 | C 通知未读/已读，B 端订单/秒杀/客服触发 | 页面读取最近审计日志；通知发送记录是否写入审计需验证，当前没有以此推断通知联动完成 | 通知侧**已补**：4 条通知由真实订单触发，未读 4→读 1→3→全读 0，库内一致；审计侧**只有线路三类操作写日志，且现存 3 行全为种子数据**，退款审批/通知发送均不入审计 → 记为缺口 |
-| 权限 / 菜单 / 漏斗 | `/platform/roles`、`/platform/analytics` | C/B 菜单、Node `requireAction`、同一套事件/漏斗口径 | 权限树保存与分析接口存在；跨端权限码和埋点数字尚未动态对照 | 权限码表**已补**：代码 33 个 `requirePermission` 码与库 120 条逐条比对，1 个缺失（`comment:add`）已实测为全员 403；三端越权/放行矩阵见文末。漏斗与埋点数字仍未对照 |
+| 通知 / 审计 | `/platform/system-meta` 审计日志读取 | C 通知未读/已读，B 端订单/秒杀/客服触发 | 页面读取最近审计日志；通知发送记录是否写入审计需验证，当前没有以此推断通知联动完成 | 通知侧**已补**：4 条通知由真实订单触发，未读 4→读 1→3→全读 0，库内一致；审计侧**已修**：原审计 SQL 列名全错被静默吞掉，重写后 P 端通过（actor 10）、B 端驳回（actor 20）各落一行，P 端接口回读可见 |
+| 权限 / 菜单 / 漏斗 | `/platform/roles`、`/platform/analytics` | C/B 菜单、Node `requireAction`、同一套事件/漏斗口径 | 权限树保存与分析接口存在；跨端权限码和埋点数字尚未动态对照 | 权限码表**已补**：代码 33 个 `requirePermission` 码与库 120 条逐条比对，1 个缺失（`comment:add`）已修（新增 `29_fix_comment_permission.sql`，复测游客/超管均 201）；三端越权/放行矩阵见文末。漏斗与埋点数字仍未对照 |
 
 ## 本轮动态证据（2026-12-12 23:00–23:30）
 
@@ -129,6 +129,19 @@ C 端 tourist03 实测（`user_id=13`）：
 | `GET /v1/platform/refunds/pending` | super | 200，`{"list":[],"total":0}`（本轮退款已审完） |
 
 结论：机构侧与平台侧权限边界正确（staff02 进不了平台端），C 端用户进不了 B/P 端；唯一破口是 `comment:add` 这个码根本不存在，属漏种子。
+
+### 4. 两个缺口的修复与复测（16:45–17:05）
+
+**`comment:add` 缺码 → 已修**：新增 `database/29_fix_comment_permission.sql`（`comment:add` 建成 MENU 级两段码，父挂 `comment`，授 `TOURIST`/`SUPER_ADMIN`），并在 `migrate.ts` 的 28 之后登记。复测：tourist03 `POST /v1/spots/1/comments` 403 → **201**（`comment_id=1`，库内 `user_id=13, rating=5`）；super `POST /v1/spots/4/comments` 403 → **201**（`comment_id=2`，`user_id=10, rating=4`）。
+
+**退款审批不写审计 → 已修**：根因是 `refundReview.ts` 的 `audit()` 往不存在列（`operator_id/operator_name/object_type/object_no/detail`）写，每句都抛错又被 `catch` 吞掉。改为按真实列写 `actor_id/action/resource_type/resource_id/request_method/request_path/before_data/after_data/result`，失败从静默改成 `audit.write_failed` warn。复测两条真实业务：
+
+| 场景 | 订单 | 审计行 |
+|---|---|---|
+| 游客下单 ¥2800 → 支付 → 申请 → super 在 P 端通过 | 38 `REFUNDED` | `id=4, actor_id=10, 退款审批通过, 01M9NJ2BTFWSSZE3EXFWM3CPB3, /v1/platform/refunds/:id/approve, SUCCESS` |
+| 游客下单 → 支付 → 申请 → staff02 在 B 端驳回 | 39 回到 `PAID` | `id=5, actor_id=20, 退款驳回, 01M9NJ3S6ETQS814M7DKVC4K95, /v1/admin/orders/:id/refund/reject, SUCCESS` |
+
+`GET /api/platform/system-meta` 回读 5 条，新两条操作人显示「平台超管」「小周」，`detail` 为真实路径；原 3 条 `tr-seed-000x` 种子数据保留未动。
 
 ## 评价审核口径（本轮结论：不做，不标通过）
 
