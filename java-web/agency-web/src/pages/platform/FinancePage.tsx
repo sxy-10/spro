@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Card, Col, Form, Popconfirm, Row, Select, Space, Statistic, Tag, Typography, message } from 'antd'
+import { Button, Card, Col, Form, Input, Modal, Popconfirm, Row, Select, Space, Statistic, Tag, Typography, message } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { api, ApiError, qs } from '../../lib/http'
-import type { FinanceSummary, PageResult, RefundRow, SettlementRow } from '../../lib/types'
+import type { FinanceSummary, PageResult, RefundRequestRow, RefundRow, SettlementRow } from '../../lib/types'
 import { Permission } from '../../components/Permission'
 import { DataTable, PageHeader, SearchForm } from '../../components/common'
 
@@ -25,6 +25,11 @@ export default function FinancePage() {
   const [size, setSize] = useState(10)
   const [status, setStatus] = useState<string | undefined>()
   const [refunds, setRefunds] = useState<RefundRow[]>([])
+  /** C 端已申请、卡在 REFUNDING 的退款单：P 端审批入口（与 B 端商家审批同一条 refundReview） */
+  const [pending, setPending] = useState<RefundRequestRow[]>([])
+  const [review, setReview] = useState<{ row: RefundRequestRow; action: 'approve' | 'reject' } | null>(null)
+  const [remark, setRemark] = useState('')
+  const [reviewing, setReviewing] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
@@ -34,17 +39,19 @@ export default function FinancePage() {
     setError(null)
     try {
       // 财务三查（summary / settlements / refunds）口径同源：全部来自 finance:platform 域
-      const [sum, list, ref] = await Promise.all([
+      const [sum, list, ref, wait] = await Promise.all([
         api.get<FinanceSummary>('/api/platform/finance/summary'),
         api.get<PageResult<SettlementRow>>(
           `/api/platform/settlements${qs({ page, size, sort: '-created_at', status })}`,
         ),
         api.get<{ list: RefundRow[] }>('/api/platform/refunds'),
+        api.get<{ list: RefundRequestRow[] }>('/api/platform/refunds/pending'),
       ])
       setSummary(sum)
       setRows(list.list)
       setTotal(list.total)
       setRefunds(ref.list)
+      setPending(wait.list)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e))
     } finally {
@@ -66,6 +73,29 @@ export default function FinancePage() {
       setError(e instanceof ApiError ? e.message : String(e))
     } finally {
       setConfirming(null)
+    }
+  }
+
+  /** P 端审批退款：approve 会回补库存并把订单置 REFUNDED；reject 只是驳回申请，订单回到申请前状态 */
+  async function submitReview() {
+    if (!review) return
+    setReviewing(true)
+    try {
+      await api.post(`/api/platform/refunds/${review.row.order_id}/${review.action}`, {
+        remark: remark.trim() || undefined,
+      })
+      message.success(
+        review.action === 'approve'
+          ? `订单 ${review.row.order_no} 退款已通过，库存已回补`
+          : `订单 ${review.row.order_no} 退款已驳回`,
+      )
+      setReview(null)
+      setRemark('')
+      await load()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e))
+    } finally {
+      setReviewing(false)
     }
   }
 
@@ -229,6 +259,40 @@ export default function FinancePage() {
         />
       </Card>
 
+      <Card title={`待审批退款（${pending.length} 条）`} size="small">
+        <DataTable<RefundRequestRow>
+          rowKey="order_id"
+          size="small"
+          pagination={false}
+          loading={loading}
+          dataSource={pending}
+          emptyText="暂无待审批退款"
+          scroll={{ x: 980 }}
+          columns={[
+            { title: '订单号', dataIndex: 'order_no', width: 190, render: (v: string) => <Text code>{v}</Text> },
+            { title: '线路', dataIndex: 'route_title', ellipsis: true },
+            { title: '机构', dataIndex: 'agency_name', width: 150, ellipsis: true },
+            { title: '客户', dataIndex: 'customer', width: 110, render: (v: string | null) => v || '—' },
+            { title: '人数', dataIndex: 'people_count', width: 70, align: 'right' },
+            { title: '退款金额', dataIndex: 'amount', width: 110, align: 'right', render: (v: string) => <Text type="danger">¥{v}</Text> },
+            { title: '退款原因', dataIndex: 'refund_reason', ellipsis: true, render: (v: string | null) => v || '—' },
+            { title: '申请时间', dataIndex: 'refund_requested_at', width: 170, render: fmtTime },
+            {
+              title: '操作',
+              width: 130,
+              render: (_, row) => (
+                <Permission code="finance:platform:settle">
+                  <Space size={8}>
+                    <a onClick={() => { setRemark(''); setReview({ row, action: 'approve' }) }}>通过</a>
+                    <a style={{ color: 'var(--ops-color-danger)' }} onClick={() => { setRemark(''); setReview({ row, action: 'reject' }) }}>驳回</a>
+                  </Space>
+                </Permission>
+              ),
+            },
+          ]}
+        />
+      </Card>
+
       <Card title={`最近退款（${refunds.length} 条）`} size="small">
         <DataTable<RefundRow>
           rowKey="order_no"
@@ -249,6 +313,38 @@ export default function FinancePage() {
           ]}
         />
       </Card>
+
+      <Modal
+        title={review?.action === 'approve' ? '通过退款申请' : '驳回退款申请'}
+        open={review !== null}
+        onCancel={() => { if (!reviewing) setReview(null) }}
+        onOk={() => void submitReview()}
+        confirmLoading={reviewing}
+        okText={review?.action === 'approve' ? '确认退款' : '确认驳回'}
+        cancelText="取消"
+        destroyOnHidden
+      >
+        {review && (
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            <Text>
+              订单 <Text code>{review.row.order_no}</Text> · ¥{review.row.amount} · {review.row.agency_name ?? '—'}
+            </Text>
+            <Text type="secondary" style={{ fontSize: 'var(--ops-font-size-sm)' }}>
+              {review.action === 'approve'
+                ? '通过后订单置为已退款，秒杀/普通库存回补，财务口径同步变化。'
+                : '驳回后订单回到申请前状态，退款金额与库存都不变。'}
+            </Text>
+            <Input.TextArea
+              rows={2}
+              maxLength={200}
+              showCount
+              placeholder="审批备注（选填，会写入订单退款审核备注）"
+              value={remark}
+              onChange={(e) => setRemark(e.target.value)}
+            />
+          </Space>
+        )}
+      </Modal>
     </Space>
   )
 }

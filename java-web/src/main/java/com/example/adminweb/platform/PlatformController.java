@@ -227,6 +227,37 @@ public class PlatformController {
         return ApiResult.ok(node.get("/v1/platform/refunds", Sessions.requireToken(request)));
     }
 
+    /**
+     * 待审批退款（C 端已申请、卡在 REFUNDING 的订单，全平台口径）。
+     * 与 B 端商家审批共用 Node 的 listRefundRequests 口径，P 端只看全量。
+     */
+    @GetMapping("/api/platform/refunds/pending")
+    public ApiResult<JsonNode> pendingRefunds(HttpServletRequest request) {
+        return ApiResult.ok(node.get("/v1/platform/refunds/pending", Sessions.requireToken(request)));
+    }
+
+    public record RefundReviewBody(String remark) {
+    }
+
+    /**
+     * P 端审批退款：approve / reject 共用 Node 的 refundReview（库存回补、payment_record、
+     * 审计在同一事务内），BFF 只转发 remark 与 token。
+     */
+    @PostMapping("/api/platform/refunds/{id}/{action}")
+    public ApiResult<JsonNode> reviewRefund(@PathVariable String id, @PathVariable String action,
+                                            @RequestBody(required = false) RefundReviewBody body,
+                                            HttpServletRequest request) {
+        if (!"approve".equals(action) && !"reject".equals(action)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未知的退款动作：" + action);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (body != null) {
+            putIfPresent(payload, "remark", body.remark());
+        }
+        return ApiResult.ok(node.post("/v1/platform/refunds/" + numeric(id) + "/" + action, payload,
+                Sessions.requireToken(request)));
+    }
+
     /* ==================== 数据分析中心 ==================== */
 
     /** days 仅接受 7/30/90（Node zod 校验），BFF 不重复实现白名单。 */

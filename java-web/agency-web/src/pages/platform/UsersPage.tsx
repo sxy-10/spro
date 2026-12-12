@@ -15,7 +15,7 @@ import {
 } from 'antd'
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api, ApiError, qs } from '../../lib/http'
-import type { PageResult, RoleRow, UserRow } from '../../lib/types'
+import type { AgencyRow, PageResult, RoleRow, UserRow } from '../../lib/types'
 import { Permission } from '../../components/Permission'
 import { DataTable, PageHeader, SearchForm } from '../../components/common'
 
@@ -39,6 +39,7 @@ interface CreateUserValues {
   mobile: string
   password: string
   nickname?: string
+  agency_id?: string
   role_ids: string[]
 }
 
@@ -61,6 +62,8 @@ export default function UsersPage() {
   const [error, setError] = useState<string | null>(null)
 
   const [roles, setRoles] = useState<RoleRow[]>([])
+  /** 建号时的「所属机构」候选：只列启用中的旅行社，平台运营中心单独放最后 */
+  const [agencies, setAgencies] = useState<AgencyRow[]>([])
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm] = Form.useForm<CreateUserValues>()
   const [editing, setEditing] = useState<UserRow | null>(null)
@@ -104,10 +107,19 @@ export default function UsersPage() {
     }
   }
 
+  async function loadAgencies() {
+    try {
+      const data = await api.get<PageResult<AgencyRow>>('/api/platform/agencies?page=1&size=100&sort=-created_at')
+      setAgencies(data.list)
+    } catch (e) {
+      message.error('机构列表加载失败：' + (e instanceof ApiError ? e.message : String(e)))
+    }
+  }
+
   async function openCreate() {
     createForm.resetFields()
     setCreateOpen(true)
-    await loadRoles()
+    await Promise.all([loadRoles(), loadAgencies()])
   }
 
   async function openEdit(row: UserRow) {
@@ -135,6 +147,7 @@ export default function UsersPage() {
         mobile: values.mobile.trim(),
         password: values.password,
         nickname: values.nickname?.trim() || undefined,
+        agency_id: values.agency_id || undefined,
         role_ids: values.role_ids,
       })
       message.success('账号已创建')
@@ -373,6 +386,22 @@ export default function UsersPage() {
           </Form.Item>
           <Form.Item name="nickname" label="昵称" rules={[{ max: 50, message: '不超过 50 字' }]}>
             <Input placeholder="选填" />
+          </Form.Item>
+          <Form.Item
+            name="agency_id"
+            label="所属机构"
+            extra="后台账号必须归属机构：给旅行社建管理员时选该社；不选则挂平台运营中心（平台直管）"
+          >
+            <Select
+              allowClear
+              placeholder="不选 = 平台运营中心"
+              showSearch
+              optionFilterProp="label"
+              options={agencies.map((agency) => ({
+                value: agency.agency_id,
+                label: `${agency.agency_name}（${agency.license_no}）${agency.status === 'ACTIVE' ? '' : ' · 已停用'}`,
+              }))}
+            />
           </Form.Item>
           <Form.Item
             name="role_ids"
