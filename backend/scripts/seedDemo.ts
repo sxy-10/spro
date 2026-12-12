@@ -317,10 +317,10 @@ const run = async () => {
                ('departure_city','绵阳','绵阳',3),('departure_city','贵阳','贵阳',4),
                ('departure_city','昆明','昆明',5)
              ON DUPLICATE KEY UPDATE dict_value=VALUES(dict_value)`);
-    await q(`INSERT INTO sys_audit_log (operator_id, operator_name, action, object_type, object_no, detail, trace_id, created_at) VALUES
-               (1,'admin','确认订单','order','SO2026111206','电话确认出行细节','tr-seed-0001',DATE_SUB(NOW(), INTERVAL 2 HOUR)),
-               (1,'admin','编辑线路','route','prod_102','更新描述与基准价','tr-seed-0002',DATE_SUB(NOW(), INTERVAL 1 DAY)),
-               (1,'admin','下架产品','route','prod_105','换季下架','tr-seed-0003',DATE_SUB(NOW(), INTERVAL 2 DAY))`);
+    await q(`INSERT INTO sys_audit_log (actor_id, action, resource_type, resource_id, request_method, request_path, trace_id, created_at) VALUES
+               (1,'确认订单','order','SO2026111206','POST','/v1/admin/orders/SO2026111206/confirm','tr-seed-0001',DATE_SUB(NOW(), INTERVAL 2 HOUR)),
+               (1,'编辑线路','route','prod_102','PUT','/v1/admin/routes/102','tr-seed-0002',DATE_SUB(NOW(), INTERVAL 1 DAY)),
+               (1,'下架产品','route','prod_105','PATCH','/v1/admin/routes/105','tr-seed-0003',DATE_SUB(NOW(), INTERVAL 2 DAY))`);
     await q(`INSERT INTO agency_customer_note (agency_id, user_id, note) VALUES
                (1, 11,'老客，偏好自然风光，可推宽裕型行程。'),
                (1, 13,'亲子客户，注意安排午休时间。')

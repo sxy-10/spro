@@ -69,6 +69,11 @@ class AuthFlowTest {
         // 内部接口指向同一个 Node 桩即可（本用例不触发它，但不让启动期因缺密钥报错）
         registry.add("app.internal.base-url", () -> "http://127.0.0.1:" + NODE.getAddress().getPort());
         registry.add("app.internal.secret", () -> "test-internal-secret-with-more-than-32-characters");
+        // 生产/联调把会话外置到了 Redis（spring.session.store-type=redis），SessionRepositoryFilter
+        // 会把会话包成 RedisSession，不会落到 MockHttpServletRequest 上，于是 request.getSession(false)
+        // 恒为 null、本用例无常驻 Redis 时也无法跑。这里把会话退回容器内存，
+        // 用例只验 Java 侧「登录→建会话→下发菜单按钮」的逻辑，不外带 Redis 依赖。
+        registry.add("spring.autoconfigure.exclude", () -> "org.springframework.boot.autoconfigure.session.SessionAutoConfiguration");
     }
 
     @AfterAll

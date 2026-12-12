@@ -93,7 +93,10 @@ public class InternalApiClient {
         }
 
         Map<String, String> headers = new LinkedHashMap<>();
-        InternalSigner.Headers signed = signer.sign(method.name(), path, bodyJson, secret);
+        // 验签只覆盖路径：Node 侧用 req.originalUrl.split('?')[0] 计算，因此签名前必须去掉查询串，
+        // 否则带 ?force=1 的调用会被判 401（表现为 JDK 流式重发失败 → 503）。
+        String signPath = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
+        InternalSigner.Headers signed = signer.sign(method.name(), signPath, bodyJson, secret);
         headers.put("X-Timestamp", signed.timestamp());
         headers.put("X-Nonce", signed.nonce());
         headers.put("X-Internal-Key", signed.signature());

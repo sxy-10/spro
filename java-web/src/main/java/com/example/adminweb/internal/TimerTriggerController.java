@@ -61,7 +61,29 @@ public class TimerTriggerController {
         if (!TASKS.contains(task)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未定义的定时任务：" + task);
         }
-        return ApiResult.ok(internal.runTimer(task, force));
+        // 手动触发与 Quartz 共用同一份台账：验收判据是"触发一次后 GET 台账四项 ok=true"，
+        // 如果这里不记，手动跑成功也看不到，且失败注入的演示口径会与定时轮次不一致。
+        long startedAtMillis = System.currentTimeMillis();
+        String startedAt = TimerStatusRegistry.nowIso();
+        try {
+            if (properties.failTask() != null && task.equals(properties.failTask().trim())) {
+                throw new IllegalStateException("演示用故障注入：" + task + " 于 " + startedAt);
+            }
+            JsonNode result = internal.runTimer(task, force);
+            long cost = System.currentTimeMillis() - startedAtMillis;
+            String summary = result == null ? "{}" : result.toString();
+            log.info("手动触发 成功 task={} force={} 耗时={}ms 结果={}", task, force, cost, summary);
+            status.record(new TimerStatusRegistry.Run(task, startedAt, cost, true,
+                    TimerStatusRegistry.abbreviate(summary)));
+            return ApiResult.ok(result);
+        } catch (RuntimeException error) {
+            long cost = System.currentTimeMillis() - startedAtMillis;
+            String reason = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+            log.warn("手动触发 失败 task={} force={} 耗时={}ms 原因={}", task, force, cost, reason);
+            status.record(new TimerStatusRegistry.Run(task, startedAt, cost, false,
+                    TimerStatusRegistry.abbreviate(reason)));
+            throw error;
+        }
     }
 
     /** 台账：每个任务最近一次的任务名 / 开始时间 / 耗时 / 是否成功 / 结果摘要。 */

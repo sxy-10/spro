@@ -67,6 +67,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(NodeUnavailableException.class)
     public ResponseEntity<ApiResult<Void>> handleNodeUnavailable(NodeUnavailableException ex) {
+        log.warn("Node 不可用 trace_id={} message={} cause={}", TraceId.current(), ex.getMessage(),
+                ex.getCause() == null ? "无" : ex.getCause().getClass().getSimpleName() + ": " + ex.getCause().getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResult.error(50300, "后端服务暂不可用，请稍后重试"));
     }

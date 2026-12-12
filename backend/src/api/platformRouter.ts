@@ -460,9 +460,17 @@ platform.get('/platform/finance/daily', requireAction('finance:platform', 'query
 // ---------------------------------------------------------------------------
 
 platform.get('/platform/system-meta', requireAction('system:agency', 'query'), run(async (_req, res) => {
+  // 字段对齐 sys_audit_log 的真实列（actor_id / resource_type / resource_id / request_*），
+  // 前端沿用 operator_name / object_type / object_no / detail 这组展示名，故在 SQL 里做别名，
+  // 避免页面拿到 undefined 或整页 500。
   const [logs] = await pool.query<RowDataPacket[]>(
-    `SELECT operator_name, action, object_type, object_no, detail, trace_id, created_at
-       FROM sys_audit_log ORDER BY created_at DESC LIMIT 50`);
+    `SELECT u.nickname AS operator_name, a.action,
+            a.resource_type AS object_type, a.resource_id AS object_no,
+            COALESCE(NULLIF(CONCAT_WS(' ', a.request_method, a.request_path), ''), a.result) AS detail,
+            a.trace_id, a.created_at
+       FROM sys_audit_log a
+       LEFT JOIN sys_user u ON u.id = a.actor_id
+      ORDER BY a.created_at DESC LIMIT 50`);
   const [dicts] = await pool.query<RowDataPacket[]>(
     `SELECT dict_type, dict_key, dict_value, sort FROM sys_dict ORDER BY dict_type, sort`);
   reply(res, { audit_logs: logs, dicts });
