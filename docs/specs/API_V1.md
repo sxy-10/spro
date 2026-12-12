@@ -145,6 +145,40 @@ VALUES (1, '2026-12-01', 40);
 | 角色权限 | `GET /api/platform/roles` → `GET /v1/roles`；`GET /api/platform/permissions` → `GET /v1/permissions`；`GET/PUT /api/platform/roles/{id}/permissions` → `/v1/roles/{id}/permissions` | 角色列表/权限树：`system:role:query` / `system:permission:query`；读取授权：`system:role:query`；保存授权：`system:role:update` | 保存 body 必须是 **`{permission_ids:[...]}`**（snake_case）；读取返回权限树/按钮或 `permission_ids[]`；Node 自动补祖先菜单 |
 | 日志中心 | `GET /api/platform/logs` → `GET /v1/admin/audit/logs` | `system:permission:query` | `type ∈ {login, operation, system}`、`level`（仅 system）、`from/to`（ISO-8601 含时区）、`page`、`size`；返回 `{list,total,has_more}` |
 
+### PlatformController 逐映射清单（27 行）
+
+上面的 9 行按业务页面汇总，下面逐个列出 `PlatformController` 的 27 个 Spring 映射，便于与源码 `@*Mapping` 一一核对。计数只包含此控制器声明的映射；`roles` 与 `logs` 保持独立功能域。
+
+| # | 页面 / 功能 | BFF 映射 | Node 映射 | 权限码 |
+|---:|---|---|---|---|
+| 1 | 总览 | `GET /api/platform/overview` | `GET /v1/platform/overview` | `analytics:platform:query` |
+| 2 | 旅行社管理 | `GET /api/platform/agencies` | `GET /v1/platform/agencies` | `system:agency:query` |
+| 3 | 旅行社详情 | `GET /api/platform/agencies/{id}` | `GET /v1/platform/agencies/{id}` | `system:agency:query` |
+| 4 | 新增旅行社 | `POST /api/platform/agencies` | `POST /v1/platform/agencies` | `system:agency:add` |
+| 5 | 编辑旅行社 | `PUT /api/platform/agencies/{id}` | `PUT /v1/platform/agencies/{id}` | `system:agency:update` |
+| 6 | 启停旅行社 | `PATCH /api/platform/agencies/{id}` | `PATCH /v1/platform/agencies/{id}` | `system:agency:update` |
+| 7 | 角色下拉 | `GET /api/platform/roles` | `GET /v1/roles` | `system:role:query` |
+| 8 | 账号管理 | `GET /api/platform/users` | `GET /v1/platform/users` | `system:user:query` |
+| 9 | 新增账号 | `POST /api/platform/users` | `POST /v1/admin/users` | `system:user:add` |
+| 10 | 编辑账号 | `PUT /api/platform/users/{id}` | `PUT /v1/admin/users/{id}` | `system:user:update` |
+| 11 | 启停账号 | `PATCH /api/platform/users/{id}` | `PATCH /v1/platform/users/{id}` | `system:user:update` |
+| 12 | 订单监督 | `GET /api/platform/orders` | `GET /v1/platform/orders` | `analytics:platform:query` |
+| 13 | 财务结算 | `GET /api/platform/finance/summary` | `GET /v1/platform/finance/summary` | `finance:platform:query` |
+| 14 | 财务结算 | `GET /api/platform/settlements` | `GET /v1/platform/settlements` | `finance:platform:query` |
+| 15 | 确认结算 | `POST /api/platform/settlements/{id}/confirm` | `POST /v1/platform/settlements/{id}/confirm` | `finance:platform:settle` |
+| 16 | 财务结算 | `GET /api/platform/refunds` | `GET /v1/platform/refunds` | `finance:platform:query` |
+| 17 | 数据分析 | `GET /api/platform/analytics` | `GET /v1/platform/analytics` | `analytics:platform:query` |
+| 18 | 内容审核 | `GET /api/platform/audits` | `GET /v1/platform/audits` | `analytics:platform:query` |
+| 19 | 内容审核 | `POST /api/platform/audits/{type}/{id}` | `POST /v1/platform/audits/{type}/{id}` | `route:line:audit` / `souvenir:audit` |
+| 20 | AI 服务 | `GET /api/platform/ai-service` | `GET /v1/platform/ai-service` | `ai:service:query` |
+| 21 | AI 连通性测试 | `POST /api/platform/ai-service/test` | `POST /v1/platform/ai-service/test` | `ai:service:config` |
+| 22 | AI 服务配置 | `PUT /api/platform/ai-service/config` | `PUT /v1/platform/ai-service/config` | `ai:service:config` |
+| 23 | 系统参数 | `GET /api/platform/system-meta` | `GET /v1/platform/system-meta` | `system:agency:query` |
+| 24 | 日志中心 | `GET /api/platform/logs` | `GET /v1/admin/audit/logs` | `system:permission:query` |
+| 25 | 权限树 | `GET /api/platform/permissions` | `GET /v1/permissions` | `system:permission:query` |
+| 26 | 角色授权读取 | `GET /api/platform/roles/{id}/permissions` | `GET /v1/roles/{id}/permissions` | `system:role:query` |
+| 27 | 角色授权保存 | `PUT /api/platform/roles/{id}/permissions` | `PUT /v1/roles/{id}/permissions` | `system:role:update` |
+
 写接口均需 CSRF 头 `X-XSRF-TOKEN`（前端 `lib/http.ts` 自动携带）；幂等键与 HMAC 签名由 BFF 服务端补齐，浏览器不接触任何令牌（Cookie 仅 `JSESSIONID` + `XSRF-TOKEN`）。
 
 实现注意（踩坑记录，详见 `docs/plan/Node问题单.md`）：

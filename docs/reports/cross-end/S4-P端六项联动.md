@@ -1,6 +1,6 @@
 # S4：P 端六项三端联动复核
 
-本记录是 S4 联调核对表，不把静态代码检查冒充 C/B/P 动态联调。现有工作区未启动 App、Java、Node、MySQL、Redis 或 Kafka；下表未填的终端输出和截图需在联调环境补齐。
+本记录是 S4 联调核对表，不把静态代码检查冒充 C/B/P 动态联调。本次仅启动 Vite 做了日志页 mock 冒烟；本机 MySQL 3306 可连接，但 Node 3001、Java BFF 8080 未启动，Redis 6379 未监听，且 backend `.env` 未配置 `INTERNAL_API_SECRET` / `INTERNAL_ALLOWED_IPS`。因此下表的真实接口、数据一致性、Quartz 和三端截图证据仍须在完整联调环境补齐。
 
 | 联动项 | P 端入口/契约 | C/B 端对照点 | 当前代码检查 | 动态证据 |
 |---|---|---|---|---|
