@@ -128,7 +128,7 @@ VALUES (1, '2026-12-01', 40);
 |---|---|---|---|---|
 | 总览 | `GET /api/platform/overview` → `GET /v1/platform/overview` | `analytics:platform:query` | 无 | `kpi`（游客/旅行社/线路/订单/金额/待审/待结算/退款指标）、`trend[]`、`top_products[]`、`destination_heat[]` |
 | 订单监督 | `GET /api/platform/orders` → `GET /v1/platform/orders` | `analytics:platform:query` | `page`、`size`、`sort`、`keyword`、`status`、`agency_id` | `{list,total,has_more}`；订单号、旅行社/线路、人数、金额、来源/单价、状态、脱敏联系人、出行/支付时间 |
-| 财务结算 | `GET /api/platform/finance/summary`、`GET /api/platform/settlements`、`POST /api/platform/settlements/{id}/confirm`、`GET /api/platform/refunds` → 同路径 `/v1/platform/*` | 查询：`finance:platform:query`；确认：`finance:platform:settle` | settlements：`page`、`size`、`sort`、`status`；确认无 body | summary：`total_gmv`、`pending_settle`、`settled_amount`、退款与秒杀金额；settlements：`{list,total,has_more}`（结算金额/佣金/状态）；confirm：`settlement_id,status`；refunds：`{list,total,has_more}` |
+| 财务结算 | `GET /api/platform/finance/summary`、`GET /api/platform/settlements`、`POST /api/platform/settlements/{id}/confirm`、`GET /api/platform/refunds`、`GET /api/platform/refunds/pending`、`POST /api/platform/refunds/{id}/{approve\|reject}` → 同路径 `/v1/platform/*` | 查询：`finance:platform:query`；确认/审批：`finance:platform:settle` | settlements：`page`、`size`、`sort`、`status`；确认无 body；退款审批 body `{remark}`（≤200 字，可空）；summary：`total_gmv`、`pending_settle`、`settled_amount`、退款与秒杀金额；settlements：`{list,total,has_more}`（结算金额/佣金/状态）；confirm：`settlement_id,status`；refunds：`{list,total,has_more}`；审批：`order_id,order_no,status,amount,reviewer,replayed` |
 | 数据分析 | `GET /api/platform/analytics` → `GET /v1/platform/analytics` | `analytics:platform:query` | `days ∈ {7, 30, 90}`（默认 30） | `days`、`funnel`、`trend[]`、`destination_heat[]`、`product_rank[]`、标签/城市分布、`agency_performance[]` |
 | 旅行社管理 | `GET/POST /api/platform/agencies`、`GET/PUT/PATCH /api/platform/agencies/{id}` → `/v1/platform/agencies[/{id}]` | 查询：`system:agency:query`；新增：`system:agency:add`；编辑/启停：`system:agency:update` | 列表：`page`、`size`、`sort`、`keyword`、`status`；新增/编辑：`agency_name`、`license_no`、`contact_name`、`contact_phone`、`intro`；PATCH：`status` | 列表：`{list,total,has_more}`；详情：机构信息、`members[]`、`stats`；写入：`agency_id`（PATCH 另返回 `status`） |
 | 账号管理 | `GET /api/platform/users`、`POST /api/platform/users`、`PUT/PATCH /api/platform/users/{id}` → `/v1/platform/users`、`/v1/admin/users[/{id}]` | 查询：`system:user:query`；新增：`system:user:add`；编辑/启停：`system:user:update` | 查询：`page`、`size`、`sort`、`keyword`、`user_type`、`status`、`agency_id`；新增：`mobile`、`password`、`nickname`、`role_ids`；编辑：`nickname`、`role_ids`；PATCH：`status` | 列表：`{list,total,has_more}`（含脱敏手机号、角色、状态）；写入：`user_id`、`role_ids` 或 `status`。角色下拉另调 `GET /api/platform/roles`（`system:role:query`） |
@@ -145,9 +145,9 @@ VALUES (1, '2026-12-01', 40);
 | 角色权限 | `GET /api/platform/roles` → `GET /v1/roles`；`GET /api/platform/permissions` → `GET /v1/permissions`；`GET/PUT /api/platform/roles/{id}/permissions` → `/v1/roles/{id}/permissions` | 角色列表/权限树：`system:role:query` / `system:permission:query`；读取授权：`system:role:query`；保存授权：`system:role:update` | 保存 body 必须是 **`{permission_ids:[...]}`**（snake_case）；读取返回权限树/按钮或 `permission_ids[]`；Node 自动补祖先菜单 |
 | 日志中心 | `GET /api/platform/logs` → `GET /v1/admin/audit/logs` | `system:permission:query` | `type ∈ {login, operation, system}`、`level`（仅 system）、`from/to`（ISO-8601 含时区）、`page`、`size`；返回 `{list,total,has_more}` |
 
-### PlatformController 逐映射清单（27 行）
+### PlatformController 逐映射清单（29 行）
 
-上面的 9 行按业务页面汇总，下面逐个列出 `PlatformController` 的 27 个 Spring 映射，便于与源码 `@*Mapping` 一一核对。计数只包含此控制器声明的映射；`roles` 与 `logs` 保持独立功能域。
+上面的 9 行按业务页面汇总，下面逐个列出 `PlatformController` 的 29 个 Spring 映射，便于与源码 `@*Mapping` 一一核对（2026-12-13 补第 28、29 行的退款审批后由 27 增至 29，`Select-String '@(Get|Post|Put|Patch|Delete)Mapping'` 实测 29）。计数只包含此控制器声明的映射；`roles` 与 `logs` 保持独立功能域。
 
 | # | 页面 / 功能 | BFF 映射 | Node 映射 | 权限码 |
 |---:|---|---|---|---|
@@ -178,6 +178,8 @@ VALUES (1, '2026-12-01', 40);
 | 25 | 权限树 | `GET /api/platform/permissions` | `GET /v1/permissions` | `system:permission:query` |
 | 26 | 角色授权读取 | `GET /api/platform/roles/{id}/permissions` | `GET /v1/roles/{id}/permissions` | `system:role:query` |
 | 27 | 角色授权保存 | `PUT /api/platform/roles/{id}/permissions` | `PUT /v1/roles/{id}/permissions` | `system:role:update` |
+| 28 | 待审批退款 | `GET /api/platform/refunds/pending` | `GET /v1/platform/refunds/pending` | `finance:platform:settle` |
+| 29 | 退款审批（通过/驳回） | `POST /api/platform/refunds/{id}/{action}`，`action ∈ {approve, reject}` | `POST /v1/platform/refunds/{id}/{action}` | `finance:platform:settle` |
 
 写接口均需 CSRF 头 `X-XSRF-TOKEN`（前端 `lib/http.ts` 自动携带）；幂等键与 HMAC 签名由 BFF 服务端补齐，浏览器不接触任何令牌（Cookie 仅 `JSESSIONID` + `XSRF-TOKEN`）。
 
