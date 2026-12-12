@@ -132,7 +132,7 @@ public class PlatformController {
 
     /** 新建后台账号：走 RBAC（POST /v1/admin/users，权限码 system:user:add）。 */
     public record CreateUserBody(String mobile, String password, String nickname,
-                                 java.util.List<String> roleIds) {
+                                 String agencyId, java.util.List<String> roleIds) {
     }
 
     @PostMapping("/api/platform/users")
@@ -141,6 +141,8 @@ public class PlatformController {
         payload.put("mobile", body.mobile());
         payload.put("password", body.password());
         putIfPresent(payload, "nickname", body.nickname());
+        // 后台账号必须归属机构（Node 侧 DDL 有 CHECK）；不传则 Node 默认挂平台运营中心
+        putIfPresent(payload, "agency_id", body.agencyId());
         payload.put("role_ids", body.roleIds());
         return ApiResult.ok(node.post("/v1/admin/users", payload, Sessions.requireToken(request)));
     }

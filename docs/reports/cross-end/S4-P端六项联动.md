@@ -17,7 +17,7 @@
 |---|---|---|
 | 秒杀监督 / 秒杀价 | `route_stock` 中 route 1 / 2026-12-12 场次：`seckill_total_seats=20`、`seckill_sold_seats=5`、`seckill_price_rmb=199.00`；Redis `stock:1:2026-12-12=15` 恰为 20−5，缓存与 DB 剩余一致 | 无 C 端 `order_source=SECKILL` 样本订单（库内订单全为 NORMAL），无法做同场次金额与订单号对照；大屏秒杀 GMV 未核 |
 | AI 配置 / 审计 | `/api/platform/ai-service` 200；`/api/platform/system-meta` 返回审计 3 条（含确认订单、编辑线路、下架产品各 1，操作人、对象号、`request_method+path` 齐全） | 真实 provider key 下的连通性 POST、配置保存后 C/B 请求是否同时生效 |
-| 退款 / 结算 | `/api/platform/finance/summary`、`settlements`、`refunds` 均 200；`payment_record` 含 `status=REFUNDED` 状态位与 `refunded_at`/`refund_reason` 字段，`tour_order` 有 REFUNDED 样本 `SO2026111110` | 同一订单 C 端申请 → B 端审批 → P 端流水三段串起来的状态与金额对照未做 |
+| 退款 / 结算 | `/api/platform/finance/summary`、`settlements`、`refunds` 均 200；P 端结算确认已实跑：`POST /settlements/2/confirm` → 200/`SETTLED`+`settled_at`，重复确认 → 409/20010；`payment_record` 含 `status=REFUNDED` 与 `refunded_at`/`refund_reason`，`tour_order` 有 REFUNDED 样本 `SO2026111110`；验收后已按备份回滚 | 同一订单 C 端申请 → B 端审批 → P 端流水三段串起来的状态与金额对照未做 |
 | 评价审核 | `order_review` 表**没有审核状态列**（只有 `order_id`、`rating` 等），平台 `/api/platform/audits` 面向线路/特产，不覆盖评价 | 任务书「评价审核」在 P 端没有落点，属口径差异，需产品确认后另立需求，不能标通过 |
 | 通知 / 审计 | 平台审计读取链路已通（见上行）；`sys_audit_log` 由 Node `auditRouter` 统一写入 | C 端通知未读/已读与 B 端订单/秒杀/客服三类通知是否写审计，未做 |
 | 权限 / 菜单 / 漏斗 | staff02（AGENCY_STAFF）访问 `/api/platform/overview` 返回 403 / code=20013；`/api/platform/roles` 5 条、`/api/platform/permissions` 31 条、角色 5 权限幂等保存回读 17 条一致 | 三端同一权限码表逐条对照、分析漏斗与实际事件数据核对未做 |

@@ -520,6 +520,8 @@ const adminUserCreate = z.object({
   mobile,
   password: z.string().min(8).max(72),
   nickname: text(50).optional(),
+  // 后台账号必须归属机构（DDL 的 chk_admin_must_belong_agency）；不传则挂平台运营中心
+  agency_id: id.optional(),
   role_ids: z.array(id).min(1).max(20)
 }).strict();
 
@@ -542,10 +544,20 @@ rbac.post('/admin/users', requireAction('system:user', 'add'), run(async (req, r
     const [dup] = await conn.query<RowDataPacket[]>('SELECT id FROM sys_user WHERE phone = ?', [body.mobile]);
     if (dup.length) throw new ApiError(409, 20015, '手机号已被注册');
     const roleIds = await assertRolesAssignable(conn, body.role_ids);
+    // sys_user 有 CHECK：role='ADMIN' 必须带 agency_id。平台超管在页面上建号时没有机构字段，
+    // 默认挂到「平台运营中心」（license_no=PLAT-00001），否则只能退化成 TOURIST，
+    // 会出现「后台账号被算成游客、机构停用联动漏号」的问题。
+    let agencyId = body.agency_id ? Number(body.agency_id) : null;
+    if (agencyId === null) {
+      const [platform] = await conn.query<RowDataPacket[]>(
+        `SELECT id FROM travel_agency WHERE license_no = 'PLAT-00001' LIMIT 1`);
+      agencyId = platform.length ? Number(platform[0].id) : null;
+    }
+    if (agencyId === null) throw new ApiError(400, 10001, '缺少机构信息：后台账号必须归属某个旅行社');
     const [result] = await conn.query<ResultSetHeader>(
       `INSERT INTO sys_user (username, phone, password_hash, nickname, role, agency_id, status)
-       VALUES (?,?,?,?,'TOURIST',NULL,'ACTIVE')`,
-      [body.mobile, body.mobile, passwordHash, body.nickname ?? null]
+       VALUES (?,?,?,?,'ADMIN',?,'ACTIVE')`,
+      [body.mobile, body.mobile, passwordHash, body.nickname ?? null, agencyId]
     );
     const newUserId = result.insertId;
     await conn.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ?', [roleIds.map((roleId) => [newUserId, roleId])]);
