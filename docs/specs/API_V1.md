@@ -124,13 +124,26 @@ VALUES (1, '2026-12-01', 40);
 
 浏览器经 Spring Boot BFF（java-web，端口 8080）访问平台方能力；BFF 只做 Session 认证、CSRF 校验、HMAC 签名与字段透传，权限判定全部在 Node 的 `requireAction`。响应包络与 /v1 一致（`code/message/data/trace_id`）。本节由组员2追加（T8 文档同步，D10 纪律：代码合并前文档先改）。
 
-| 方法 | 路径 | Node 权限码 | 说明 |
+| 平台页 | BFF 路由 / 方法 → Node 路由 | Node 权限码 | 查询参数 / 请求体 | 返回关键字段 |
+|---|---|---|---|---|
+| 总览 | `GET /api/platform/overview` → `GET /v1/platform/overview` | `analytics:platform:query` | 无 | `kpi`（游客/旅行社/线路/订单/金额/待审/待结算/退款指标）、`trend[]`、`top_products[]`、`destination_heat[]` |
+| 订单监督 | `GET /api/platform/orders` → `GET /v1/platform/orders` | `analytics:platform:query` | `page`、`size`、`sort`、`keyword`、`status`、`agency_id` | `{list,total,has_more}`；订单号、旅行社/线路、人数、金额、来源/单价、状态、脱敏联系人、出行/支付时间 |
+| 财务结算 | `GET /api/platform/finance/summary`、`GET /api/platform/settlements`、`POST /api/platform/settlements/{id}/confirm`、`GET /api/platform/refunds` → 同路径 `/v1/platform/*` | 查询：`finance:platform:query`；确认：`finance:platform:settle` | settlements：`page`、`size`、`sort`、`status`；确认无 body | summary：`total_gmv`、`pending_settle`、`settled_amount`、退款与秒杀金额；settlements：`{list,total,has_more}`（结算金额/佣金/状态）；confirm：`settlement_id,status`；refunds：`{list,total,has_more}` |
+| 数据分析 | `GET /api/platform/analytics` → `GET /v1/platform/analytics` | `analytics:platform:query` | `days ∈ {7, 30, 90}`（默认 30） | `days`、`funnel`、`trend[]`、`destination_heat[]`、`product_rank[]`、标签/城市分布、`agency_performance[]` |
+| 旅行社管理 | `GET/POST /api/platform/agencies`、`GET/PUT/PATCH /api/platform/agencies/{id}` → `/v1/platform/agencies[/{id}]` | 查询：`system:agency:query`；新增：`system:agency:add`；编辑/启停：`system:agency:update` | 列表：`page`、`size`、`sort`、`keyword`、`status`；新增/编辑：`agency_name`、`license_no`、`contact_name`、`contact_phone`、`intro`；PATCH：`status` | 列表：`{list,total,has_more}`；详情：机构信息、`members[]`、`stats`；写入：`agency_id`（PATCH 另返回 `status`） |
+| 账号管理 | `GET /api/platform/users`、`POST /api/platform/users`、`PUT/PATCH /api/platform/users/{id}` → `/v1/platform/users`、`/v1/admin/users[/{id}]` | 查询：`system:user:query`；新增：`system:user:add`；编辑/启停：`system:user:update` | 查询：`page`、`size`、`sort`、`keyword`、`user_type`、`status`、`agency_id`；新增：`mobile`、`password`、`nickname`、`role_ids`；编辑：`nickname`、`role_ids`；PATCH：`status` | 列表：`{list,total,has_more}`（含脱敏手机号、角色、状态）；写入：`user_id`、`role_ids` 或 `status`。角色下拉另调 `GET /api/platform/roles`（`system:role:query`） |
+| 内容审核 | `GET /api/platform/audits`、`POST /api/platform/audits/{type}/{id}` → 同路径 `/v1/platform/audits[/{type}/{id}]` | 查询：`analytics:platform:query`；动作：线路 `route:line:audit` / 特产 `souvenir:audit` | 查询：`page`、`size`、`sort`、`type ∈ {route, souvenir}`、`audit_status`、`keyword`；动作 body：`result ∈ {APPROVED, REJECTED}`、可选 `remark` | 查询：`{list,total,has_more,type}`（产品/旅行社/价格/审核状态）；动作：`product_id,audit_status` |
+| AI 服务 | `GET /api/platform/ai-service`、`POST /api/platform/ai-service/test`、`PUT /api/platform/ai-service/config` → 同路径 `/v1/platform/ai-service[/{test,config}]` | 查询：`ai:service:query`；连通测试/配置：`ai:service:config` | 测试 body `{}`；配置 body 可含 `persona`、`model_params`、`tools` | 查询：`kpi`、`tool_distribution[]`、`hot_questions[]`、`abnormal_sessions[]`、`config`、`llm`；测试：`ok,model,latency_ms,tokens,reply,provider,base_url`；配置：当前配置 |
+| 系统参数 | `GET /api/platform/system-meta` → `GET /v1/platform/system-meta` | `system:agency:query` | 无；当前接口为只读 | `audit_logs[]`（最近 50 条）与 `dicts[]`（`dict_type,dict_key,dict_value,sort`）。当前没有字典写接口，页面也只有筛选/查看，不应表述为“可写库” |
+
+上表按 9 个业务页面归纳，列出每页实际使用的 BFF/Node 方法；这不是 9 个 Java 注解映射。`PlatformController` 当前有多个按资源和动作拆开的映射，需按 `@*Mapping` 逐条核对，不能用 9 行汇总数冒充映射方法数量。
+
+角色与日志独立于上述 9 页：
+
+| 功能 | BFF 路由 / 方法 → Node 路由 | Node 权限码 | 请求 / 返回 |
 |---|---|---|---|
-| GET | `/api/platform/logs` | system:permission:query | 日志三页统一入口；query：type(login/operation/system 必填)、level(仅 system)、from/to(ISO-8601 含时区)、page、size；返回 {list,total,has_more} |
-| GET | `/api/platform/permissions` | system:permission:query | 权限树 + 按钮清单（角色页数据源） |
-| GET | `/api/platform/roles/{id}/permissions` | system:role:query | 角色已授权 permission_id 列表 |
-| PUT | `/api/platform/roles/{id}/permissions` | system:role:update | 全量覆盖授权；body: **{permission_ids:[...]}**（snake_case，发驼峰会被 Java 的 SNAKE_CASE 策略丢掉→10001）；Node 自动补祖先菜单 |
-| GET | `/api/platform/overview` 等其余 9 页聚合接口 | 见各页 | 与 PlatformController 一一对应，字段透传 snake_case |
+| 角色权限 | `GET /api/platform/roles` → `GET /v1/roles`；`GET /api/platform/permissions` → `GET /v1/permissions`；`GET/PUT /api/platform/roles/{id}/permissions` → `/v1/roles/{id}/permissions` | 角色列表/权限树：`system:role:query` / `system:permission:query`；读取授权：`system:role:query`；保存授权：`system:role:update` | 保存 body 必须是 **`{permission_ids:[...]}`**（snake_case）；读取返回权限树/按钮或 `permission_ids[]`；Node 自动补祖先菜单 |
+| 日志中心 | `GET /api/platform/logs` → `GET /v1/admin/audit/logs` | `system:permission:query` | `type ∈ {login, operation, system}`、`level`（仅 system）、`from/to`（ISO-8601 含时区）、`page`、`size`；返回 `{list,total,has_more}` |
 
 写接口均需 CSRF 头 `X-XSRF-TOKEN`（前端 `lib/http.ts` 自动携带）；幂等键与 HMAC 签名由 BFF 服务端补齐，浏览器不接触任何令牌（Cookie 仅 `JSESSIONID` + `XSRF-TOKEN`）。
 

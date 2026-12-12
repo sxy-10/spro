@@ -14,7 +14,7 @@ export const PLATFORM_ACCESS_CODES = [
   'system:agency:query', // 旅行社管理 / 系统参数
   'system:user:query', // 账号管理
   'ai:service:query', // AI 服务
-  'system:permission:query', // 日志三页（S3 追加）
+  'system:permission:query', // 日志中心
   'system:role:query',       // 角色权限页（S3 追加）
 ] as const
 

@@ -59,11 +59,11 @@ app:
     timers-enabled: ${INTERNAL_TIMERS_ENABLED:true}
     # 演示用故障注入：填任务名即让该任务每轮必失败，验证"单任务失败不影响其他三个"
     fail-task: ${INTERNAL_FAIL_TASK:}
-    # Quartz 六段 cron（第一段是秒），与 docs/plan/定时任务清单.md 的建议频率一致
+    # Quartz 六段 cron（第一段是秒），与第 14 次课 S4 验收频率一致
     timers:
-      expire-orders: "*/10 * * * * ?"
+      expire-orders: "0 */10 * * * ?"
       refresh-stock: "0 */5 * * * ?"
-      seckill-toggle: "0 * * * * ?"
+      seckill-toggle: "0 0 * * * ?"
       dashboard-preagg: "0 */5 * * * ?"
   security:
     # 浏览器侧只持会话 Cookie，不得下发任何 token

@@ -35,9 +35,9 @@ public record InternalProperties(
             return configured.trim();
         }
         return switch (task) {
-            case "expire-orders" -> "*/10 * * * * ?";     // 每 10 秒
+            case "expire-orders" -> "0 */10 * * * ?";     // 每 10 分钟
             case "refresh-stock" -> "0 */5 * * * ?";      // 每 5 分钟
-            case "seckill-toggle" -> "0 * * * * ?";       // 每 1 分钟
+            case "seckill-toggle" -> "0 0 * * * ?";       // 每 1 小时
             case "dashboard-preagg" -> "0 */5 * * * ?";   // 每 5 分钟
             default -> throw new IllegalArgumentException("未定义的定时任务：" + task);
         };

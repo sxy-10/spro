@@ -20,8 +20,6 @@ import {
   SettingOutlined,
   SafetyOutlined,        // ← 追加（S3 角色权限）
   FileSearchOutlined,    // ← 追加（S3 操作日志）
-  LoginOutlined,         // ← 追加（S3 登录日志）
-  FileTextOutlined,      // ← 追加（S3 系统日志）
   SearchOutlined,        // ← 追加（S3 全文搜索）
   FireOutlined,          // ← 追加（S1 秒杀活动）
   SolutionOutlined,      // ← 追加（S3 导游管理）
@@ -77,9 +75,7 @@ const PLATFORM_MENU = [
   { key: '/platform/ai-service', icon: <RobotOutlined />, label: 'AI 服务', code: 'ai:service:query' },
   { key: '/platform/system-meta', icon: <SettingOutlined />, label: '系统参数', code: 'system:agency:query' },
   { key: '/platform/roles', icon: <SafetyOutlined />, label: '角色权限', code: 'system:role:query' },
-  { key: '/platform/logs/operation', icon: <FileSearchOutlined />, label: '操作日志', code: 'system:permission:query' },
-  { key: '/platform/logs/login', icon: <LoginOutlined />, label: '登录日志', code: 'system:permission:query' },
-  { key: '/platform/logs/system', icon: <FileTextOutlined />, label: '系统日志', code: 'system:permission:query' },
+  { key: '/platform/logs', icon: <FileSearchOutlined />, label: '日志中心', code: 'system:permission:query' },
 ]
 
 /** 这两页要占满可视区，不能套 Content 的 24px 内边距。 */

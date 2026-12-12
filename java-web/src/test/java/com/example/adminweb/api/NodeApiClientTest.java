@@ -138,6 +138,46 @@ class NodeApiClientTest {
     }
 
     @Test
+    void 连续服务端5xx最多请求两次后失败() {
+        AtomicInteger calls = new AtomicInteger();
+        handler.set(exchange -> {
+            try {
+                calls.incrementAndGet();
+                respond(exchange, 500, "{\"code\":50000,\"message\":\"服务器内部错误\",\"data\":null}");
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+
+        assertThatThrownBy(() -> client(Duration.ofSeconds(2)).get("/v1/admin/dashboard", "t"))
+                .isInstanceOfSatisfying(NodeApiException.class, ex -> {
+                    assertThat(ex.httpStatus()).isEqualTo(500);
+                    assertThat(ex.code()).isEqualTo(50000);
+                });
+        assertThat(calls.get()).isEqualTo(2);
+    }
+
+    @Test
+    void 客户端4xx不重试() {
+        AtomicInteger calls = new AtomicInteger();
+        handler.set(exchange -> {
+            try {
+                calls.incrementAndGet();
+                respond(exchange, 400, "{\"code\":10001,\"message\":\"参数错误\",\"data\":null}");
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+
+        assertThatThrownBy(() -> client(Duration.ofSeconds(2)).get("/v1/admin/dashboard", "t"))
+                .isInstanceOfSatisfying(NodeApiException.class, ex -> {
+                    assertThat(ex.httpStatus()).isEqualTo(400);
+                    assertThat(ex.code()).isEqualTo(10001);
+                });
+        assertThat(calls.get()).isEqualTo(1);
+    }
+
+    @Test
     void 业务错误原样透传code与message() {
         handler.set(exchange -> {
             try {
