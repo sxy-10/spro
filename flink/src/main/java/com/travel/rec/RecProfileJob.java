@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.functions.RichFlatMapFunction;
+import org.apache.flink.api.common.restartstrategy.RestartStrategies;
 import org.apache.flink.api.common.serialization.SimpleStringSchema;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.api.common.typeinfo.Types;
@@ -13,6 +14,7 @@ import org.apache.flink.configuration.Configuration;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
 import org.apache.flink.streaming.api.datastream.DataStream;
+import org.apache.flink.streaming.api.environment.CheckpointConfig;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.functions.sink.RichSinkFunction;
 import org.apache.flink.streaming.api.functions.windowing.ProcessAllWindowFunction;
@@ -56,6 +58,8 @@ import java.util.Map;
  */
 public class RecProfileJob {
 
+    private static final Logger LOG = LoggerFactory.getLogger(RecProfileJob.class);
+
     /** 与 backend/src/api/recRouter.ts 的 PROFILE_KEY_PREFIX 必须一致 */
     public static final String PROFILE_KEY_PREFIX = "rec:profile:";
     public static final int PROFILE_TTL_SECONDS = 7 * 24 * 3600;
@@ -93,6 +97,26 @@ public class RecProfileJob {
         final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(params.getInt("parallelism", 1));
         env.getConfig().setGlobalJobParameters(params);
+
+        // 崩溃恢复：集群上跑时开 checkpoint；本地 mini cluster / 单测不传就不开（省磁盘、省日志）
+        // 例：--checkpoint.dir file:///D:/s5-env/flink-ckp --checkpoint.interval.ms 5000
+        final String ckpDir = params.get("checkpoint.dir", "");
+        if (!ckpDir.isEmpty()) {
+            final long ckpInterval = params.getLong("checkpoint.interval.ms", 5000L);
+            env.enableCheckpointing(ckpInterval);
+            CheckpointConfig ckp = env.getCheckpointConfig();
+            ckp.setCheckpointStorage(ckpDir);
+            ckp.setMinPauseBetweenCheckpoints(1000L);
+            ckp.setCheckpointTimeout(60_000L);
+            // 作业挂了不整体退出，让 Flink 按重启策略拉起，便于演练"TaskManager 掉线自动恢复"
+            ckp.setExternalizedCheckpointCleanup(
+                    CheckpointConfig.ExternalizedCheckpointCleanup.RETAIN_ON_CANCELLATION);
+            final int restartAttempts = params.getInt("restart.attempts", 3);
+            env.setRestartStrategy(RestartStrategies.fixedDelayRestart(
+                    restartAttempts, org.apache.flink.api.common.time.Time.seconds(3)));
+            LOG.info("checkpoint 已开启 dir={} interval={}ms restartAttempts={}",
+                    ckpDir, ckpInterval, restartAttempts);
+        }
 
         KafkaSource<String> source = KafkaSource.<String>builder()
                 .setBootstrapServers(brokers)

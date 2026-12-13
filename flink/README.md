@@ -181,3 +181,31 @@ npx tsx --tsconfig tsconfig.scripts.json scripts/verify/rec-e2e.ts --events 200 
 2. **Java 17 要加 `--add-opens`**，否则 Flink 反射访问 `java.base` 内部类会抛
    `InaccessibleObjectException`。本机脚本 `D:\s5-env\run-job.bat` 里是一份可用清单。
 
+## 9. 起真集群 + 开 checkpoint（2026-12-13 实测）
+
+mini cluster 没有 UI、没有 checkpoint。要集群级证据（8081 UI、checkpoint 计数、崩溃恢复），
+本机做法是把 Ubuntu 22.04 的 rootfs 导入 WSL（`wsl --import` 不需要管理员权限），
+在 Linux 里跑 Flink 发行版；Windows 原生跑不了 TaskManager——working dir 名是
+`tm_<host>:<port>-<rand>`，冒号在 NTFS 上非法，启动即 `Could not create the working directory`。
+
+```bash
+# 集群（Linux 里）
+/opt/flink/bin/start-cluster.sh          # 或直接起 StandaloneSessionClusterEntrypoint + TaskManagerRunner
+/opt/flink/bin/flink run -d -m 127.0.0.1:8081 -c com.travel.rec.RecProfileJob rec-profile-job.jar \
+  --kafka.brokers <kafka-ip>:9092 --redis.host 127.0.0.1 \
+  --window.seconds 30 --hot.window.seconds 20 \
+  --checkpoint.dir file:///opt/data/flink-ckp --checkpoint.interval.ms 5000 --restart.attempts 3
+```
+
+三个参数不传 = 保持原行为（不开 checkpoint、不设重启策略），单测与 mini cluster 跑法不受影响。
+
+- `--checkpoint.dir`：开启 checkpoint 并指定存储
+- `--checkpoint.interval.ms`：触发间隔，默认 5000
+- `--restart.attempts`：`fixedDelayRestart(n, 3s)`，默认 3
+
+崩溃演练：`pkill -9 TaskManagerRunner` → 作业 `RESTARTING` → 拉起 TM → 从 checkpoint 恢复到 `RUNNING`。
+2026-12-13 实测 12 秒恢复，checkpoint `Restored` 计数 +1。
+
+**注意**：Redis sink 不是两阶段提交，恢复语义是 at-least-once；本作业用 `ZADD` 覆盖整窗结果，
+同一窗口重放幂等，跨窗口重放会让分数偏高（1h TTL 兜底）。
+

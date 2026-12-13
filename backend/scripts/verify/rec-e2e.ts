@@ -51,6 +51,11 @@ const argOf = (flag: string, fallback: number): number => {
 };
 const TOTAL_EVENTS = argOf('--events', 200);
 const WAIT_SECONDS = argOf('--wait', 150);
+// 证据文件名前缀：mini cluster 用默认值，真集群跑用 --out rec-e2e-cluster 以免互相覆盖
+const OUT_NAME = (() => {
+  const i = argv.indexOf('--out');
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : 'rec-e2e';
+})();
 
 type AnyJson = Record<string, unknown>;
 
@@ -245,7 +250,7 @@ async function main() {
   };
 
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(resolve(outDir, 'rec-e2e.json'), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  writeFileSync(resolve(outDir, `${OUT_NAME}.json`), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 
   const yn = (v: boolean) => (v ? 'PASS' : 'FAIL');
   const md: string[] = [];
@@ -281,7 +286,7 @@ async function main() {
   md.push('```');
   md.push('');
   md.push(`**总判定：${passed ? 'PASS' : 'FAIL'}**`);
-  writeFileSync(resolve(outDir, 'rec-e2e.md'), `${md.join('\n')}\n`, 'utf8');
+  writeFileSync(resolve(outDir, `${OUT_NAME}.md`), `${md.join('\n')}\n`, 'utf8');
 
   console.log(`[rec-e2e] ${passed ? 'PASS' : 'FAIL'}`);
   console.log(JSON.stringify(checks, null, 2));
