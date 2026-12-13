@@ -26,6 +26,11 @@ export interface EsClientOptions {
   node: string;
   /** 请求超时毫秒 */
   timeoutMs?: number;
+  /**
+   * 长任务超时毫秒（_reindex / _delete_by_query 这类同步等待型接口）。
+   * 默认 8000 的普通超时对十万级以上 reindex 必然不够，实测 20 万条就会 408。
+   */
+  longTimeoutMs?: number;
   /** 可选：Cloud ID / API Key，生产用 */
   apiKey?: string;
   /** 用户名（Basic 鉴权） */
@@ -114,11 +119,13 @@ export { buildBulkLines, buildBulkDeleteLines } from './bulk.js';
 export class EsClient {
   private readonly node: string;
   private readonly timeoutMs: number;
+  private readonly longTimeoutMs: number;
   private readonly headers: Record<string, string>;
 
   constructor(options: EsClientOptions) {
     this.node = options.node.replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs ?? 8000;
+    this.longTimeoutMs = options.longTimeoutMs ?? 600000;
     this.headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (options.apiKey) {
       this.headers.Authorization = `ApiKey ${options.apiKey}`;
@@ -264,10 +271,17 @@ export class EsClient {
 
   /** 官方 reindex API：从一个索引搬到另一个索引（T3-e 索引版本迁移） */
   async reindex(from: string, to: string, batchSize = 2000): Promise<{ total: number; took: number }> {
-    const response = await this.request<{ total: number; took: number }>('POST', '/_reindex?wait_for_completion=true', {
-      source: { index: from, size: batchSize },
-      dest: { index: to, op_type: 'index' }
-    });
+    // 同步等待型接口：用长超时，否则十万级以上文档会被客户端 8s 超时打断（实测 20 万条即 408）
+    const response = await this.request<{ total: number; took: number }>(
+      'POST',
+      '/_reindex?wait_for_completion=true',
+      {
+        source: { index: from, size: batchSize },
+        dest: { index: to, op_type: 'index' }
+      },
+      'application/json',
+      this.longTimeoutMs
+    );
     return response;
   }
 
@@ -316,11 +330,12 @@ export class EsClient {
     method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE',
     path: string,
     body?: unknown,
-    contentType = 'application/json'
+    contentType = 'application/json',
+    timeoutMs = this.timeoutMs
   ): Promise<T> {
     const url = `${this.node}${path}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const started = Date.now();
     try {
       const response = await fetch(url, {
@@ -362,7 +377,7 @@ export class EsClient {
     } catch (error) {
       if (error instanceof EsClientError) throw error;
       if (error instanceof Error && error.name === 'AbortError') {
-        throw new EsClientError(`ES ${method} ${path} 超时（${this.timeoutMs}ms）`, 408);
+        throw new EsClientError(`ES ${method} ${path} 超时（${timeoutMs}ms）`, 408);
       }
       if (error instanceof Error && error.message.includes('fetch failed')) {
         throw new EsClientError(`无法连接 ES：${this.node}（${error.message}）`, 0);
@@ -380,6 +395,7 @@ export function createEsClientFromEnv(): EsClient {
   return new EsClient({
     node,
     timeoutMs: Number(process.env.ES_TIMEOUT_MS ?? '8000'),
+    longTimeoutMs: Number(process.env.ES_LONG_TIMEOUT_MS ?? '600000'),
     apiKey: process.env.ES_API_KEY || undefined,
     username: process.env.ES_USERNAME || undefined,
     password: process.env.ES_PASSWORD || undefined
