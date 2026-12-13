@@ -145,3 +145,39 @@ docker compose -f deploy/docker-compose.flink.yml restart taskmanager
 - **ZADD 覆盖而非累加**：同一窗口重放结果一致（幂等）；跨窗口累加靠 Redis 已有分值。
 - **热门榜也是覆盖写**：`rec:hot` 每个 60 秒窗口用本窗口 Top50 覆盖，不用 ZINCRBY —— 否则重放会翻倍、热度只涨不落（1 小时 TTL 只兜住"整个 key 过期"，兜不住"某商品热度衰减"）。
 - **Hot 与画像共用同一条事件流**：两次 flatMap 解析同一条 JSON（CPU 略高），换来画像窗口 10 分钟时热榜仍能每分钟更新；若要省 CPU 可以改成一次解析后侧输出（side output），代价是算子拓扑更复杂。
+
+## 8. 没有 Docker / 没有 Flink 集群时怎么跑（2026-12-13 实测路径）
+
+本机验证用的就是这条路，全程手工，不依赖 compose：
+
+```powershell
+# 1) 依赖：OpenJDK 17 + Maven 3.9 + Kafka 3.7.2(KRaft) + Redis 5.0.14 + MySQL 8.0.28
+#    本机放在 D:\s5-env\{jdk,maven,kafka,redis,mysql}
+
+# 2) 打包（fat jar 已自动带 flink-connector-base）
+mvn -B -s <settings.xml> -f flink/pom.xml package   # → target/rec-profile-job.jar (21MB)
+
+# 3) 起 Kafka / Redis，建 topic
+kafka-topics.bat --bootstrap-server 127.0.0.1:9092 --create --topic rec.events --partitions 1 --replication-factor 1
+
+# 4) 直接跑作业（local mini cluster，无需 flink 发行版）
+java --add-opens=java.base/java.util=ALL-UNNAMED ... `
+     -cp "flink\target\rec-profile-job.jar;<mvn dependency:build-classpath 的输出>" `
+     com.travel.rec.RecProfileJob `
+     --kafka.brokers 127.0.0.1:9092 --redis.host 127.0.0.1 `
+     --window.seconds 30 --hot.window.seconds 20
+
+# 5) 一条命令验收（投埋点 + 断言 + 落证据）
+cd backend
+$env:RATE_LIMIT_DISABLED="1"; $env:DB_PORT="3307"
+npx tsx --tsconfig tsconfig.scripts.json scripts/verify/rec-e2e.ts --events 200 --wait 240
+```
+
+两个必须知道的点：
+
+1. **`flink-connector-base` 必须显式声明**。connector-kafka 把它的 scope 写成 provided，Maven 不传递，
+   漏了就 `NoClassDefFoundError: ... RecordEmitter`；更坑的是 `slf4j` 无 binding 时异常不打印，
+   看起来"作业起来了"其实进程已退出。跑的时候建议把 `slf4j-simple` 也加进 classpath。
+2. **Java 17 要加 `--add-opens`**，否则 Flink 反射访问 `java.base` 内部类会抛
+   `InaccessibleObjectException`。本机脚本 `D:\s5-env\run-job.bat` 里是一份可用清单。
+

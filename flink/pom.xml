@@ -45,6 +45,19 @@
       <version>${kafka.connector.version}</version>
     </dependency>
 
+    <!--
+      flink-connector-kafka 的编译期依赖：source reader 基类在这个 jar 里。
+      Maven 不会把它传递进来（connector-kafka 的 pom 把它标成 provided），
+      Flink 官方发行版也不一定带，所以必须显式声明，否则运行到
+      KafkaSource.builder() 就抛 NoClassDefFoundError: RecordEmitter。
+      （2026-12-13 本机实跑踩到，见 docs/reports/S5-搜索与推荐.md §7.6）
+    -->
+    <dependency>
+      <groupId>org.apache.flink</groupId>
+      <artifactId>flink-connector-base</artifactId>
+      <version>${flink.version}</version>
+    </dependency>
+
     <!-- 写 Redis 画像 -->
     <dependency>
       <groupId>redis.clients</groupId>

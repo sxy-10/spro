@@ -1,0 +1,222 @@
+{
+  "generatedAt": "2026-12-13T13:41:31.091Z",
+  "env": {
+    "kafka": "127.0.0.1:9092",
+    "redis": "127.0.0.1:6379",
+    "db": "127.0.0.1:3307",
+    "userId": 7,
+    "totalEvents": 200,
+    "waitsSeconds": 240
+  },
+  "produce": {
+    "batches": [
+      {
+        "size": 50,
+        "status": 202,
+        "ms": 75
+      },
+      {
+        "size": 50,
+        "status": 202,
+        "ms": 43
+      },
+      {
+        "size": 50,
+        "status": 202,
+        "ms": 45
+      },
+      {
+        "size": 50,
+        "status": 202,
+        "ms": 13
+      }
+    ],
+    "totalAccepted": 200
+  },
+  "firstProfileReadyAt": "2026-12-13T13:41:31.090Z",
+  "healthLatencyMs": 21,
+  "health": {
+    "code": 0,
+    "message": "ok",
+    "data": {
+      "ok": true,
+      "redis_available": true,
+      "last_window_at": "2026-12-13T13:41:20.000Z",
+      "last_window_ms": 1797169280000,
+      "age_seconds": 11,
+      "window_seconds": 20,
+      "tolerance_windows": 3,
+      "stale": false,
+      "events": 200,
+      "hot_count": 8,
+      "reason": null
+    }
+  },
+  "home": {
+    "source": "profile",
+    "count": 10,
+    "profileItems": [
+      {
+        "itemId": "1",
+        "title": "大理古城深度游",
+        "coverUrl": null,
+        "score": 79.8,
+        "reason": "根据你的浏览与收藏"
+      },
+      {
+        "itemId": "2",
+        "title": "丽江古城漫步",
+        "coverUrl": null,
+        "score": 73,
+        "reason": "根据你的浏览与收藏"
+      },
+      {
+        "itemId": "9",
+        "title": "普者黑荷花季",
+        "coverUrl": null,
+        "score": 52,
+        "reason": "根据你的浏览与收藏"
+      },
+      {
+        "itemId": "8",
+        "title": "元阳梯田摄影",
+        "coverUrl": null,
+        "score": 51,
+        "reason": "根据你的浏览与收藏"
+      },
+      {
+        "itemId": "5",
+        "title": "香格里拉藏区秘境",
+        "coverUrl": null,
+        "score": 50.2,
+        "reason": "根据你的浏览与收藏"
+      },
+      {
+        "itemId": "11",
+        "title": "建水古城小火车",
+        "coverUrl": null,
+        "score": 49,
+        "reason": "根据你的浏览与收藏"
+      },
+      {
+        "itemId": "6",
+        "title": "泸沽湖环线",
+        "coverUrl": null,
+        "score": 48.8,
+        "reason": "根据你的浏览与收藏"
+      },
+      {
+        "itemId": "12",
+        "title": "沙溪古镇慢生活",
+        "coverUrl": null,
+        "score": 48.2,
+        "reason": "根据你的浏览与收藏"
+      }
+    ],
+    "hotItems": [
+      {
+        "itemId": "3",
+        "title": "洱海环湖骑行",
+        "coverUrl": null,
+        "score": 860,
+        "reason": "热门推荐",
+        "rank": 1
+      },
+      {
+        "itemId": "4",
+        "title": "玉龙雪山一日游",
+        "coverUrl": null,
+        "score": 740,
+        "reason": "热门推荐",
+        "rank": 2
+      }
+    ]
+  },
+  "redis": {
+    "available": true,
+    "profile": [
+      {
+        "itemId": "1",
+        "score": 79.8
+      },
+      {
+        "itemId": "2",
+        "score": 73
+      },
+      {
+        "itemId": "9",
+        "score": 52
+      },
+      {
+        "itemId": "8",
+        "score": 51
+      },
+      {
+        "itemId": "5",
+        "score": 50.2
+      },
+      {
+        "itemId": "11",
+        "score": 49
+      },
+      {
+        "itemId": "6",
+        "score": 48.8
+      },
+      {
+        "itemId": "12",
+        "score": 48.2
+      }
+    ],
+    "hot": [
+      {
+        "itemId": "1",
+        "score": 79.8
+      },
+      {
+        "itemId": "2",
+        "score": 73
+      },
+      {
+        "itemId": "9",
+        "score": 52
+      },
+      {
+        "itemId": "8",
+        "score": 51
+      },
+      {
+        "itemId": "5",
+        "score": 50.2
+      },
+      {
+        "itemId": "11",
+        "score": 49
+      },
+      {
+        "itemId": "6",
+        "score": 48.8
+      },
+      {
+        "itemId": "12",
+        "score": 48.2
+      }
+    ],
+    "lastWindowMs": 1797169280000,
+    "eventsCounter": 200,
+    "hotKeyTtl": 3589
+  },
+  "checks": {
+    "eventsAccepted": true,
+    "flinkHeartbeatWritten": true,
+    "flinkProcessedAllEvents": true,
+    "profileKeyInRedis": true,
+    "hotKeyInRedis": true,
+    "hotKeyHasTtl": true,
+    "homeSourceIsProfile": true,
+    "homeHasProfileReason": true,
+    "hotRankContinuous": true,
+    "healthOk": true
+  },
+  "passed": true
+}
