@@ -27,13 +27,26 @@ import { authenticateJwt } from '../auth/passport.js';
 import { pool } from '../db/connection.js';
 import { getRedis, redisKey } from '../db/redis.js';
 import { logger } from '../lib/logger.js';
+import { buildJobHealth, parseHotReply, type RankedHotItem } from '../rec/recHot.js';
 import { rateLimit, run } from './core.js';
 
 /** 与 Flink 作业 RecProfileJob 的 PROFILE_KEY_PREFIX 保持一致 */
 const PROFILE_KEY_PREFIX = 'rec:profile:';
+/** 与 Flink 作业 RecProfileJob.HOT_KEY 保持一致：ZSET rec:hot，TTL 1 小时 */
+const HOT_KEY = 'rec:hot';
+/** 与 Flink 作业 RecProfileJob.HEARTBEAT_* 保持一致 */
+const HEARTBEAT_LAST_WINDOW_KEY = 'rec:job:last_window';
+const HEARTBEAT_EVENTS_KEY = 'rec:job:events';
+/**
+ * 热榜窗口秒数：与 Flink `--hot.window.seconds` 一致（默认 60），心跳 `rec:job:last_window`
+ * 由热榜分支每个窗口结束时写入，所以健康检查必须按热榜窗口判断，而不是画像的 10 分钟窗口。
+ */
+const HOT_WINDOW_SECONDS = Number(process.env.FLINK_HOT_WINDOW_SECONDS ?? '60');
 /** 画像最多取前 20 条，冷启动热门取 10 条 */
 const TOP_N = 20;
 const HOT_N = 10;
+/** 热门榜读取上限：Flink 只写 Top50，这里取 50 用于排名 */
+const HOT_READ_LIMIT = 50;
 
 export interface RecItem {
   itemId: string;
@@ -41,6 +54,8 @@ export interface RecItem {
   coverUrl: string | null;
   score: number;
   reason: string;
+  /** 热门榜排名，从 1 开始；画像推荐项没有排名 */
+  rank?: number;
 }
 
 interface ProductRow extends RowDataPacket {
@@ -119,6 +134,28 @@ async function loadHotProducts(limit = HOT_N): Promise<ProductRow[]> {
   return rows;
 }
 
+/**
+ * 读 Flink 写出的全站热门榜：ZSET `rec:hot`（member=itemId，score=窗口权重和）。
+ *
+ * 为什么先读 Redis 而不是直接查 MySQL：
+ *   visitor_count 是全站历史累计，永远推同样几个商品，新上线的线路永远进不了首页；
+ *   rec:hot 是"近 1 小时行为热度"，能反映今天大家在点什么。MySQL 只在 Redis 空/挂时兜底。
+ */
+async function readHotRanking(): Promise<RankedHotItem[]> {
+  const redis = getRedis();
+  if (!redis) return [];
+  try {
+    const flat = await redis.zrevrange(redisKey(HOT_KEY), 0, HOT_READ_LIMIT - 1, 'WITHSCORES');
+    return parseHotReply(flat);
+  } catch (error) {
+    logger.warn({
+      event: 'rec.hot.read_failed',
+      message: error instanceof Error ? error.message : String(error)
+    });
+    return [];
+  }
+}
+
 function toItem(row: ProductRow, score: number, reason: string): RecItem {
   return {
     itemId: String(row.id),
@@ -156,13 +193,38 @@ recRouter.get('/rec/home', (req, _res, next) => {
 
   // 画像为空（冷启动）或画像里的商品全下架 → 补热门
   if (items.length < HOT_N) {
-    const hot = await loadHotProducts(HOT_N + used.size);
-    for (const row of hot) {
-      const id = String(row.id);
-      if (used.has(id)) continue;
-      items.push(toItem(row, Number(row.visitor_count) || 0, '热门推荐'));
-      used.add(id);
-      if (items.length >= HOT_N) break;
+    const need = HOT_N + used.size;
+    let hotAdded = 0;
+
+    // 1）先读 Flink 实时热门榜（近 1 小时行为热度），排名直接来自榜单
+    const ranking = await readHotRanking();
+    if (ranking.length > 0) {
+      const products = await loadOnSaleProducts(ranking.map((entry) => entry.itemId));
+      for (const entry of ranking) {
+        const row = products.get(entry.itemId);
+        if (!row || used.has(entry.itemId)) continue; // 下架/已推过 → 跳过
+        const item = toItem(row, entry.score, '热门推荐');
+        // 过滤下架后重新编号，保证端上看到的排名是连续的 1,2,3…
+        item.rank = items.filter((existing) => existing.reason === '热门推荐').length + 1;
+        items.push(item);
+        used.add(entry.itemId);
+        hotAdded += 1;
+        if (items.length >= HOT_N) break;
+      }
+    }
+
+    // 2）实时榜还没跑起来（刚部署 / 作业挂了）→ MySQL 访客数兜底，同样带排名
+    if (hotAdded === 0) {
+      const hot = await loadHotProducts(need);
+      for (const row of hot) {
+        const id = String(row.id);
+        if (used.has(id)) continue;
+        const item = toItem(row, Number(row.visitor_count) || 0, '热门推荐');
+        item.rank = items.filter((existing) => existing.reason === '热门推荐').length + 1;
+        items.push(item);
+        used.add(id);
+        if (items.length >= HOT_N) break;
+      }
     }
   }
 
@@ -173,6 +235,62 @@ recRouter.get('/rec/home', (req, _res, next) => {
     code: 0,
     message: 'ok',
     data: { source, count: items.length, items },
+    trace_id: res.locals.traceId
+  });
+}));
+
+/**
+ * S5 · 作业心跳：`GET /v1/rec/health`
+ *
+ * 为什么需要它：Flink 作业"看起来在跑"但 Kafka 没数据 / 窗口不触发时，画像永远不更新，
+ * 端上只会一直显示旧推荐，没人会主动发现。前端/监控每 30 秒拉一次，超 3 个窗口没更新就告警。
+ *
+ * 返回 200 + ok=false 而不是 5xx：这是"检查结果"，不是"检查失败"，
+ * 便于监控区分"接口挂了"和"作业停了"。
+ */
+recRouter.get('/rec/health', run(async (_req, res) => {
+  const redis = getRedis();
+  let redisAvailable = false;
+  let lastWindowMs: number | null = null;
+  let events = 0;
+  let hotCount = 0;
+
+  if (redis) {
+    try {
+      const [lastRaw, eventsRaw, hotRaw] = await Promise.all([
+        redis.get(redisKey(HEARTBEAT_LAST_WINDOW_KEY)),
+        redis.get(redisKey(HEARTBEAT_EVENTS_KEY)),
+        redis.zcard(redisKey(HOT_KEY))
+      ]);
+      redisAvailable = true;
+      const parsed = Number(lastRaw);
+      lastWindowMs = lastRaw !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      events = Number(eventsRaw) || 0;
+      hotCount = Number(hotRaw) || 0;
+    } catch (error) {
+      logger.warn({
+        event: 'rec.health.read_failed',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  const data = buildJobHealth({
+    lastWindowMs,
+    events,
+    hotCount,
+    nowMs: Date.now(),
+    windowSeconds: HOT_WINDOW_SECONDS,
+    redisAvailable
+  });
+  if (!data.ok) {
+    logger.warn({ event: 'rec.job.unhealthy', reason: data.reason, ageSeconds: data.age_seconds });
+  }
+
+  res.status(200).json({
+    code: 0,
+    message: 'ok',
+    data,
     trace_id: res.locals.traceId
   });
 }));

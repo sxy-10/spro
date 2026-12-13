@@ -63,6 +63,31 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  position: relative;
+}
+
+/* S5：热门榜排名徽标（1-3 名高亮），不占布局尺寸 */
+.rec-rank-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(31, 45, 36, 0.72);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-rank-badge.is-top {
+  background: linear-gradient(135deg, #ff9a4d 0%, #ff5f3c 100%);
+  box-shadow: 0 2px 6px rgba(255, 95, 60, 0.35);
 }
 
 .rec-cover img {

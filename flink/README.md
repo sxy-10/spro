@@ -1,23 +1,46 @@
-# flink/ —— 实时推荐作业（S6 · T5）
+# flink/ —— 实时推荐作业（S5 · 实时推荐闭环）
 
-埋点进 Kafka 后，由这个作业算"用户喜欢什么"，结果写回 Redis，供 `GET /v1/rec/home` 读取。
+埋点进 Kafka 后，由这个作业算"用户喜欢什么"和"全站最近在火什么"，结果写回 Redis：
 
 ```
-POST /v1/events → Kafka(rec.events) → 本作业(窗口累计权重) → Redis ZSET rec:profile:{userId}
-                                                              → GET /v1/rec/home → 端上「为你推荐」
+POST /v1/events → Kafka(rec.events) ─┬─ keyBy(userId) 窗口累计权重 → ZSET rec:profile:{userId}（TTL 7 天）
+                                     │                              → GET /v1/rec/home → 端上「为你推荐」
+                                     └─ windowAll(60s) Top50      → ZSET rec:hot（TTL 1 小时）
+                                                                  → GET /v1/rec/home 热门兜底 + 排名徽标
+                                     同一 sink 写心跳 rec:job:last_window / rec:job:events
+                                                                  → GET /v1/rec/health（作业存活探测）
 ```
 
 ## 1. 目录
 
 | 文件 | 作用 |
 |---|---|
-| `pom.xml` | Flink 1.20 + kafka connector 3.3.0-1.20 + Jedis，shade 成单个 jar |
-| `src/main/java/com/travel/rec/RecProfileJob.java` | 作业本体（Source → flatMap → 窗口 → Redis Sink） |
+| `pom.xml` | Flink 1.20 + kafka connector 3.3.0-1.20 + Jedis；JUnit 5 只用于 `src/test` |
+| `src/main/java/com/travel/rec/RecProfileJob.java` | 作业本体：画像分支 + 热门榜分支 + 心跳 + 纯函数（权重/累加/TopN） |
+| `src/test/java/com/travel/rec/RecProfileJobTest.java` | 单测：权重表、dwell 上下限、窗口累加、TopN 截断、埋点解析 |
 | `target/rec-profile-job.jar` | 构建产物，被 `deploy/docker-compose.flink.yml` 挂载 |
 
-## 2. 构建
+## 2. 构建与单测
 
-本机有 Maven：
+一键（推荐，构建前先跑单测，红测不打包）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/flink-build.ps1
+```
+
+```bash
+bash scripts/flink-build.sh
+```
+
+只跑单测（不需要 Flink 集群 / Kafka / Redis，CI 可跑）：
+
+```powershell
+mvn -B -f flink/pom.xml test
+```
+
+期望：`Tests run: 9, Failures: 0, Errors: 0, Skipped: 0`。
+
+手工打包：
 
 ```bash
 mvn -f flink/pom.xml clean package
@@ -66,10 +89,13 @@ FLINK_WINDOW_SECONDS=60 docker compose -f docker-compose.flink.yml up -d
 | `--kafka.topic` | `rec.events` | 与 `backend/src/mq/kafka.ts` 的 `RECOMMENDATION_EVENTS_TOPIC` 一致 |
 | `--kafka.group` | `flink-rec-profile` | 独立消费组，别和 seckill-worker 混 |
 | `--redis.host` / `--redis.port` | `redis` / `6379` | 容器内地址 |
-| `--window.seconds` | `600` | 窗口长度；演示用 60 |
+| `--window.seconds` | `600` | 画像窗口长度；演示用 60（任务卡 S5-① 要求可配） |
+| `--hot.window.seconds` | `60` | 热门榜窗口，固定 1 分钟；与画像窗口解耦，画像 10 分钟时热榜仍每分钟刷新 |
+| `--hot.top.n` | `50` | 热门榜取前 N 条写 `rec:hot` |
 | `--parallelism` | `1` | 极限档单节点，别调大（TM 只有 2 slot） |
 
-Redis 密码走环境变量 `REDIS_PASSWORD`（不写命令行，避免空值把下一个参数吞掉）。
+Redis 密码走 `FLINK_REDIS_PASSWORD`：compose 的 shell 只在非空时拼 `--redis.password`，
+避免空值把下一个参数吞掉。
 
 ## 5. 验证（三分钟）
 
@@ -77,17 +103,30 @@ Redis 密码走环境变量 `REDIS_PASSWORD`（不写命令行，避免空值把
 # 1) 造 200 条行为（在仓库根目录；默认 user 7、route 1..6）
 node scripts/gen-events.ts --count 200 --user 7
 
-# 2) 等一个窗口（60 秒）后看 Redis 画像
+# 2) 等一个窗口（60 秒）后看画像 + 热榜 + 心跳
 docker exec -it deploy-redis-1 redis-cli ZREVRANGE rec:profile:7 0 -1 WITHSCORES
+docker exec -it deploy-redis-1 redis-cli ZREVRANGE rec:hot 0 9 WITHSCORES
+docker exec -it deploy-redis-1 redis-cli MGET rec:job:last_window rec:job:events
 
-# 3) 取推荐
+# 3) 取推荐（source=profile，热门项带 rank）
 curl -s "http://127.0.0.1:3001/v1/rec/home" -H "Authorization: Bearer <你的 access token>"
 
-# 4) 看作业日志（每条窗口输出一行 [rec] user=... items=...）
+# 4) 作业心跳（ok=true / stale=false / last_window_at 距现在 < 2 个窗口）
+curl -s "http://127.0.0.1:3001/v1/rec/health"
+
+# 5) 看作业日志（每条窗口输出一行 [rec] user=... / [rec] hot items=...）
 docker logs --tail 50 spro-flink-taskmanager
 ```
 
-期望：`rec:profile:7` 是 ZSET，member 是 `travel_product.id`，score 是加权累计；`/v1/rec/home` 返回 `source=profile`。
+期望：`rec:profile:7` 是 ZSET，member 是 `travel_product.id`，score 是加权累计；
+`rec:hot` 有 1~50 个 member 且 `TTL` ≤ 3600；`/v1/rec/home` 返回 `source=profile`，热门项 `rank` 从 1 开始。
+
+故障演练（任务卡 S5-⑥）：
+
+```bash
+docker compose -f deploy/docker-compose.flink.yml restart taskmanager
+# 作业会从最近 checkpoint/消费位点自动重启（未开 checkpoint 时从 Kafka 位点续读），/v1/rec/health 在重启窗口内 stale=true
+```
 
 ## 6. 排查
 
@@ -104,3 +143,5 @@ docker logs --tail 50 spro-flink-taskmanager
 - **处理时间窗口，不是事件时间**：为了"造完 200 条马上能看到画像"。事件时间要等 watermark 越过窗口末尾，现场演示不可控。埋点里的 `ts` 仍然落 Kafka，后续要改事件时间只需换 `TumblingEventTimeWindows` + 时间戳分配器。
 - **不开 checkpoint**：单节点演示，挂了重跑；生产要开并换 `RedisSink` 为两阶段提交/幂等写。
 - **ZADD 覆盖而非累加**：同一窗口重放结果一致（幂等）；跨窗口累加靠 Redis 已有分值。
+- **热门榜也是覆盖写**：`rec:hot` 每个 60 秒窗口用本窗口 Top50 覆盖，不用 ZINCRBY —— 否则重放会翻倍、热度只涨不落（1 小时 TTL 只兜住"整个 key 过期"，兜不住"某商品热度衰减"）。
+- **Hot 与画像共用同一条事件流**：两次 flatMap 解析同一条 JSON（CPU 略高），换来画像窗口 10 分钟时热榜仍能每分钟更新；若要省 CPU 可以改成一次解析后侧输出（side output），代价是算子拓扑更复杂。

@@ -337,6 +337,11 @@ export default function App() {
               setCurrentTab('agent');
               handleSendMessage('请检查这份示例行程：第 1 天昆明，第 2 天大理，第 3 天丽江。看看路程和每天的安排是否合适。');
             }}
+            onSelectRecommendation={(item) => {
+              // S5：首页热门推荐 → 直接带这条线路的标题进智能体，少一次手输
+              setCurrentTab('agent');
+              handleSendMessage(`我想去「${item.title}」，帮我规划一份行程，重点是少折返、日程别太赶`);
+            }}
           />
         );
       case 'agent':

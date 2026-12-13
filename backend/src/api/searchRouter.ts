@@ -13,7 +13,7 @@
  *   - 每次搜索写 search_query_log，供热词榜/历史使用（异步 fire-and-forget，不拖慢响应）。
  */
 
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
@@ -21,7 +21,7 @@ import { ApiError, rateLimit, reply, run } from './core.js';
 import { authenticateJwt } from '../auth/passport.js';
 import { requirePermission } from '../auth/rbac.js';
 import { logger } from '../lib/logger.js';
-import { EsClient, type EsSearchResponse } from '../search/esClient.js';
+import { EsClient, EsClientError, type EsSearchResponse } from '../search/esClient.js';
 import {
   BIGDATA_INDEX,
   SEARCH_INDEX,
@@ -370,6 +370,58 @@ searchRouter.get('/admin/index/migrate-preview', requirePermission('route:line:q
   });
 }));
 
+/**
+ * S5-① 索引 0 停机重建（真正执行，不是预览）。
+ *
+ * 为什么必须有这个入口：migrate-preview 只会把 6 步计划打印出来，
+ * 真到验收要"执行一次重建并证明全程 /search 200"时，还得有人手工敲 5 条 curl；
+ * 一旦顺序敲错（先切别名再 reindex）就是线上空索引事故。这里把顺序固化。
+ *
+ * 失败语义：条数不一致 / 别名切换失败 → 500 + 已完成 steps，别名保持旧索引；
+ * 目标索引已存在 → 409（不覆盖别人的现场）。
+ */
+searchRouter.post('/admin/index/migrate', requirePermission('route:line:update'), run(async (req, res) => {
+  const body = z.object({
+    current: z.string().max(100).optional(),
+    next: z.string().max(100).optional(),
+    alias: z.string().max(100).optional()
+  }).strict().parse(req.body ?? {});
+
+  const { IndexMigration, MigrationError } = await import('../search/indexMigration.js');
+  const migration = new IndexMigration(requireEs(), body.alias ?? SEARCH_INDEX_ALIAS, SEARCH_INDEX);
+  try {
+    const result = await migration.migrate({ current: body.current, next: body.next, alias: body.alias });
+    logger.info({
+      event: 'search.index.migrated',
+      from: result.from,
+      to: result.to,
+      docCount: result.docCountTo,
+      durationMs: result.durationMs
+    });
+    reply(res, result);
+  } catch (error) {
+    if (error instanceof MigrationError) {
+      logger.error({
+        event: 'search.index.migrate_failed',
+        message: error.message,
+        steps: error.steps.length
+      });
+      throw new ApiError(error.httpStatus, 50002, error.message);
+    }
+    throw error;
+  }
+}));
+
+/** S5-① 回滚：把别名切回旧索引（旧索引默认保留 24h 就是为了这一步） */
+searchRouter.post('/admin/index/rollback', requirePermission('route:line:update'), run(async (req, res) => {
+  const body = z.object({ to: z.string().max(100).optional() }).strict().parse(req.body ?? {});
+  const { IndexMigration } = await import('../search/indexMigration.js');
+  const migration = new IndexMigration(requireEs(), SEARCH_INDEX_ALIAS, SEARCH_INDEX);
+  const result = await migration.rollback(body.to);
+  logger.warn({ event: 'search.index.rolled_back', from: result.from, to: result.to });
+  reply(res, result);
+}));
+
 searchRouter.post('/admin/sync/rebuild', requirePermission('route:line:update'), run(async (_req, res) => {
   const result = await requireSync().rebuild();
   reply(res, result);
@@ -503,3 +555,24 @@ searchRouter.get('/bigdata/query', requirePermission('route:line:query'), run(as
     }))
   });
 }));
+
+/* -------------------------------------------------------------------------- *
+ * S5：ES 故障统一降级为 503
+ *
+ * 为什么必须放在 router 内而不是全局：只有搜索链路知道"这个 500 其实是 ES 挂了"。
+ * 前端 SearchPage 按 503 展示"搜索服务暂不可用，请稍后重试 / 去看热门"，
+ * 按 500 只会显示"服务器错误"，用户不知道该不该重试。
+ * 必须是 4 参签名，Express 才认作错误处理中间件。
+ * -------------------------------------------------------------------------- */
+searchRouter.use((error: unknown, _req: Request, _res: Response, next: NextFunction) => {
+  if (error instanceof EsClientError && (error.isUnavailable || error.isTimeout)) {
+    const timeout = error.isTimeout;
+    next(new ApiError(
+      timeout ? 504 : 503,
+      50301,
+      timeout ? '搜索服务响应超时，请稍后重试' : '搜索服务暂不可用，请稍后重试或浏览热门推荐'
+    ));
+    return;
+  }
+  next(error);
+});

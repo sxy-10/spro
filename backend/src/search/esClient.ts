@@ -271,14 +271,34 @@ export class EsClient {
     return response;
   }
 
-  /** 给索引绑别名（0 停机切换：写完新索引 → 把别名指过去） */
+  /** 别名当前指向哪些物理索引（404 / 未绑定时返回空数组） */
+  async getAliasIndices(alias: string): Promise<string[]> {
+    try {
+      const response = await this.request<Record<string, unknown>>(
+        'GET',
+        `/_alias/${encodeURIComponent(alias)}`
+      );
+      return Object.keys(response);
+    } catch (error) {
+      if (error instanceof EsClientError && error.status === 404) return [];
+      throw error;
+    }
+  }
+
+  /**
+   * 给索引绑别名（0 停机切换：写完新索引 → 把别名指过去）。
+   *
+   * 先查出别名当前指向的索引再逐个 remove，而不是 `remove: { index: '*' }`：
+   * 通配符在部分 ES 版本/安全插件下会被拒绝，一旦 remove 失败整个 _aliases 调用回滚，
+   * 迁移就卡在最后一步。显式列索引的行为是确定的。
+   */
   async switchAlias(alias: string, index: string): Promise<void> {
-    await this.request('POST', '/_aliases', {
-      actions: [
-        { remove: { index: '*', alias } },
-        { add: { index, alias } }
-      ]
-    });
+    const current = await this.getAliasIndices(alias);
+    const actions: Array<Record<string, { index: string; alias: string }>> = current
+      .filter((name) => name !== index)
+      .map((name) => ({ remove: { index: name, alias } }));
+    actions.push({ add: { index, alias } });
+    await this.request('POST', '/_aliases', { actions });
   }
 
   /** 按条件删除（仅用于压测数据清理；业务数据删除走 outbox 的 DELETE） */

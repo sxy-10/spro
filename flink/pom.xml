@@ -65,6 +65,14 @@
       <version>1.7.36</version>
       <scope>provided</scope>
     </dependency>
+
+    <!-- S5：单元测试（权重表 / 窗口累加 / TopN 截断），只在 test 作用域 -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.10.2</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -74,6 +82,12 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <version>3.13.0</version>
+      </plugin>
+      <!-- S5：JUnit 5 用例由 surefire 3.x 执行；Flink 依赖多为 provided，单测只测纯函数，不需集群 -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

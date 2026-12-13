@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Icon } from './Icon';
+import { RecSection, type RecItem } from './RecSection';
 
 /** 精选案例展示项元数据 */
 export interface ShowcaseRouteItem {
@@ -38,6 +39,8 @@ export interface PlanScreenProps {
   onAuditItineraryClick?: () => void;
   /** 兼容历史属性别名 */
   onCreatePlanClick?: () => void;
+  /** S5：点击「热门推荐」里的线路 → 交给智能体出方案（由 App 注入） */
+  onSelectRecommendation?: (item: RecItem) => void;
 }
 
 export const PlanScreen: React.FC<PlanScreenProps> = ({
@@ -45,7 +48,8 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
   onSelectShowcaseRoute,
   onInputDestinationClick,
   onAuditItineraryClick,
-  onCreatePlanClick
+  onCreatePlanClick,
+  onSelectRecommendation
 }) => {
   const [activeShowcaseIndex] = useState<number>(0);
   const currentShowcase = DEFAULT_SHOWCASE_ROUTES[activeShowcaseIndex] ?? DEFAULT_SHOWCASE_ROUTES[0];
@@ -135,6 +139,9 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
           <span className="showcase-cutin-prompt">立即生成方案 <Icon name="arrow-right" size={13} /></span>
         </div>
       </div>
+
+      {/* S5：热门推荐区块（数据来自 GET /v1/rec/home，热榜 rank 由 Flink 实时写入 rec:hot） */}
+      <RecSection title="热门推荐" limit={4} onSelect={onSelectRecommendation} />
 
       {/* 双核心行动入口（底部引导文案与行动按钮） */}
       <div className="plan-bottom-action-area">
