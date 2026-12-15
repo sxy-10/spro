@@ -1,0 +1,104 @@
+# ---------------------------------------------------------------------------
+# 应用容器编排（棒1 · 应用容器化部署）
+# 与 docker-compose.yml（中间件）叠加使用：
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.apps.yml up -d --build
+# 一键脚本 deploy/container-up.sh 已封装好这条命令。
+#
+# 关键设计：
+#   - node-api 为唯一写库方，可横向扩展（--scale node-api=2 或 deploy.replicas）
+#   - nginx gateway 为统一入口，upstream 指向 node-api 多实例 + java-bff
+#   - 容器间用服务名互联（mysql/redis/kafka/elasticsearch/node-api/java-bff）
+#   - 中间件仍是宿主 127.0.0.1 端口映射 + compose 内网双通道
+# ---------------------------------------------------------------------------
+services:
+
+  # ---------- Node 业务 API（唯一写库方，可多实例） ----------
+  node-api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    image: spro-node-api:latest
+    environment:
+      PORT: "3001"
+      NODE_ENV: production
+      TZ: UTC
+      TRUST_PROXY: "1"
+      # 容器网络内用服务名覆盖 .env.example 的 127.0.0.1 默认值
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD before starting compose}
+      DB_NAME: travel_agent_db
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      KAFKA_BROKERS: kafka:29092
+      ES_NODE: http://elasticsearch:9200
+      # JWT / 内部接口密钥从宿主 .env 注入（禁止硬编码进镜像）
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET before starting compose}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?Set INTERNAL_API_SECRET before starting compose}
+      # Java BFF 容器来自 compose 内网段（172.x），需放行私网来源
+      INTERNAL_ALLOWED_IPS: ${INTERNAL_ALLOWED_IPS:-127.0.0.1,::1}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+      TOOL_MODE: ${TOOL_MODE:-mock}
+      AI_DISABLED: ${AI_DISABLED:-0}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    # 端口不暴露到宿主：统一由 gateway 反代；如需直连调试可打开下一行
+    # ports: ["127.0.0.1:3001:3001"]
+    restart: unless-stopped
+
+  # ---------- Java BFF（B 端 + 客服，单 jar 含 SPA） ----------
+  java-bff:
+    build:
+      context: ..
+      dockerfile: java-web/Dockerfile
+    image: spro-java-bff:latest
+    environment:
+      TZ: UTC
+      SERVER_PORT: "8080"
+      # Node API 集群地址，走容器服务名（可由 nginx 再前置一层，这里直连服务名轮询）
+      NODE_BASE_URL: http://node-api:3001
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?Set INTERNAL_API_SECRET before starting compose}
+      INTERNAL_ALLOWED_IPS: ${INTERNAL_ALLOWED_IPS:-127.0.0.1,::1}
+    depends_on:
+      node-api:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    # 不暴露宿主端口，统一由 gateway 的 /api 反代
+    restart: unless-stopped
+
+  # ---------- 统一入口网关 Nginx（动静分离 + 多实例负载 + 代理） ----------
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/nginx/Dockerfile
+    image: spro-gateway:latest
+    ports:
+      - "${GATEWAY_PORT:-8080}:80"
+    depends_on:
+      node-api:
+        condition: service_started
+      java-bff:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
