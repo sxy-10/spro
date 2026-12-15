@@ -158,7 +158,7 @@ export function SeckillZone({
     if (sessions.length === 0) {
       return (
         <div className="seckill-zone-card empty">
-          <span>当前还没有秒杀场次，可在「旅行社管理中台 → 秒杀活动」新建。</span>
+          <span>当前暂无可参与的秒杀活动。</span>
         </div>
       );
     }
