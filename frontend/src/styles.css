@@ -618,6 +618,19 @@ body {
   color: #c53030;
 }
 
+/* 空态里的「去管理中台新建」：只在有 seckill:activity:update 的账号上出现 */
+.seckill-zone-admin-link {
+  color: #c53030;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px dashed currentColor;
+  padding-bottom: 1px;
+}
+
+.seckill-zone-admin-link:hover {
+  color: #9b2c2c;
+}
+
 .seckill-zone-empty-tip {
   color: #744210;
   font-size: 12px;

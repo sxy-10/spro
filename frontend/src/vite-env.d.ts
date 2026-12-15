@@ -8,4 +8,6 @@ interface ImportMetaEnv {
   readonly VITE_API_PROXY_TARGET?: string;
   /** =1 时把 refresh_token 存 sessionStorage，页面刷新后可静默续期；默认只在内存 */
   readonly VITE_AUTH_PERSIST?: string;
+  /** B 端管理中台（java-web · agency-web）地址，C 端「去中台新建」引导用；默认 http://localhost:5174 */
+  readonly VITE_ADMIN_WEB_URL?: string;
 }
