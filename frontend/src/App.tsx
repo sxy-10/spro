@@ -457,6 +457,15 @@ export default function App() {
           />
         );
       case 'booking': {
+        // 「出行线路快速预订」必须登录：未登录时直接展示登录页，登录成功后原地进入预订页
+        if (!user || !isLoggedIn()) {
+          return (
+            <LoginScreen
+              onLogin={(loggedInUser) => setUser(loggedInUser)}
+              onBack={() => setCurrentTab('profile')}
+            />
+          );
+        }
         const rawPhone = String(user?.phone || user?.mobile || '');
         const validPhone = /^1[3-9]\d{9}$/.test(rawPhone) ? rawPhone : '';
         const bookingLoggedIn = Boolean(user && isLoggedIn());
