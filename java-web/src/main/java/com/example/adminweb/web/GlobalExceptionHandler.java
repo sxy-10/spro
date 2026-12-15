@@ -8,8 +8,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -32,6 +35,30 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResult<Void>> handleNotFound(NoResourceFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiResult.error(40400, "接口或资源不存在：" + ex.getResourcePath()));
+    }
+
+    /**
+     * 缺少必填查询参数 / 参数类型不对 / 请求体不是合法 JSON —— 都是调用方问题，必须是 400。
+     *
+     * <p>不单独接这三类异常时，它们会落到下面的兜底分支变成 500「服务器内部错误」，
+     * 前端和排查的人都会以为是服务挂了。P 端日志中心（/api/platform/logs 必填 type）就踩过这条。
+     */
+    @ExceptionHandler({
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class
+    })
+    public ResponseEntity<ApiResult<Void>> handleBadRequest(Exception ex) {
+        String message;
+        if (ex instanceof MissingServletRequestParameterException missing) {
+            message = "缺少必填参数：" + missing.getParameterName();
+        } else if (ex instanceof MethodArgumentTypeMismatchException mismatch) {
+            message = "参数格式不正确：" + mismatch.getName();
+        } else {
+            message = "请求体不是合法的 JSON";
+        }
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResult.error(10001, message));
     }
 
     @ExceptionHandler(NodeApiException.class)

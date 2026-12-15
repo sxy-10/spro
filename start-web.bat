@@ -87,6 +87,11 @@ start "java-bff :8080" cmd /k "cd /d %~dp0java-web && java -jar target\%JAR%"
 goto bff_ready
 :bff_already_running
 echo     already running, skip.
+REM A running BFF keeps serving the jar it was launched from. If Java sources or
+REM the SPA bundle changed after that jar was built, new controllers are simply
+REM absent and the browser gets 404 "interface or resource does not exist" on
+REM pages whose BFF endpoint was added later. Warn instead of failing silently.
+call :check_stale_jar
 :bff_ready
 REM Spring Boot cold start takes ~12s; the old fixed 8s wait always raced.
 call :wait_http http://127.0.0.1:8080/ 90 "Java BFF :8080"
@@ -132,3 +137,20 @@ exit /b 0
 :wait_http_slow
 echo     [WARN] %~3 not responding within %~2s; the page will auto-retry.
 exit /b 1
+
+REM ============================================================
+REM :check_stale_jar
+REM Compares the newest java-web\src\**\*.java with the jar's timestamp.
+REM Powershell is used instead of cmd's date parsing because the latter depends
+REM on the machine locale (zh-CN renders dates that "if %A% GTR %B%" cannot compare).
+REM ============================================================
+:check_stale_jar
+set "STALE="
+for /f "usebackq delims=" %%f in (`powershell -NoProfile -Command "$j=(Get-ChildItem 'java-web\target\admin-web-*.jar' | Select-Object -First 1).LastWriteTime; $s=(Get-ChildItem 'java-web\src' -Recurse -Filter *.java | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime; if ($s -gt $j) { 'stale' } else { 'fresh' }"`) do set "STALE=%%f"
+if /i "%STALE%"=="stale" (
+  echo     [WARN] Java sources are NEWER than target\%JAR%.
+  echo            The running BFF was launched from that older jar: endpoints added
+  echo            after the build are missing and return 404. Rebuild then restart:
+  echo              stop the 8080 window, cd java-web, mvnw.cmd -o -DskipTests package
+)
+exit /b 0
