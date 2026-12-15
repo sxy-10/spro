@@ -9,7 +9,7 @@
  * 换 Mock / 换真实地址只动 .env，不动任何业务代码。
  */
 import { Capacitor } from '@capacitor/core';
-import { configureAuth } from '../../../shared-auth/index.js';
+import { configureAuth, hydrateSession } from '../../../shared-auth/index.js';
 
 const stripTrailingSlash = (value: string) => value.replace(/\/+$/, '');
 
@@ -49,6 +49,10 @@ configureAuth({
   storage: 'session',
   storageKey: 'travel-agent.auth'
 });
+// C 端启用 VITE_AUTH_PERSIST=1 时，先同步恢复 sessionStorage 中的 refresh_token。
+// restoreSession() 只负责用 refresh_token 换新 access_token；若这里不 hydrate，
+// getRefreshToken() 永远为空，刷新页面会直接掉回游客态。
+hydrateSession();
 
 export const AUTH_CONFIG = {
   /** 静默换票接口。后端未实现时会自动降级为「重新登录」，不会把用户卡住 */

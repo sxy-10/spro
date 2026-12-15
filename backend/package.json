@@ -14,7 +14,8 @@
     "test:auth": "tsx --test --test-force-exit src/auth/auth.test.ts",
     "e2e:rbac": "tsx src/api/rbacRouter.e2e.ts",
     "db:check": "tsx src/db/preflight.ts",
-    "mq:replay": "tsx scripts/mq-replay.ts"
+    "mq:replay": "tsx scripts/mq-replay.ts",
+    "test:integration": "node --test scripts/test/integration.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

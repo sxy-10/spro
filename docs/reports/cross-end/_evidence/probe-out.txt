@@ -1,0 +1,18 @@
+tokens {"sup":true,"agy":true,"tou":true,"ids":["1","2","3"]}
+
+== 权限码：三端同一接口不同身份 ==
+me/permissions super 200 menus=17 buttons=75 system:role:add,system:user:add,system:permission:add,route:line:add,order:manage:query,itinerary:plan:query,route:souvenir:query,customer:customer:query,guide:guide:query,team:team:query,finance:agency:query,agency:settings:update,system:agency:query,route:line:audit,finance:platform:query,ai:service:query,chat:session:query,order:booking:add,im:session:query,im:message:send,im:agent:query,im:quick_reply:query,im:rating:query,analytics:platform:query,seckill:activity:query,system:role:update,system:user:update,system:permission:update,route:line:update,order:manage:update
+me/permissions agency 200 menus=26 buttons=50 route:line:add,order:manage:query,itinerary:plan:query,route:souvenir:query,customer:customer:query,guide:guide:query,team:team:query,finance:agency:query,agency:settings:update,chat:session:query,order:booking:add,im:session:query,im:message:send,im:agent:query,im:quick_reply:query,im:rating:query,seckill:activity:query,route:line:update,order:manage:update,itinerary:plan:update,route:souvenir:add,order:booking:query,customer:customer:update,guide:guide:add,team:team:add,finance:agency:export,agency:member:query,chat:message:query,im:message:query,im:conv:manage
+me/permissions tourist 200 menus=20 buttons=14 itinerary:plan:query,chat:session:query,order:booking:add,im:session:query,im:message:send,itinerary:plan:update,order:booking:query,chat:message:query,im:message:query,im:conv:manage,im:rating:add,chat:message:add,itinerary:plan:add,itinerary:plan:export
+notifications super 403 20013
+notifications agency 200 0
+notifications tourist 200 0
+platform/overview super 200 0 ok
+platform/overview agency 403 20013 权限不足，禁止访问
+platform/overview tourist 403 20013 权限不足，禁止访问
+
+== 推荐/搜索 ==
+rec/home 200 hot 7 11:1 12:2 21:3
+rec/home tourist 200 hot 7
+search 大理 agency 500 50000 0 服务器内部错误，请稍后重试
+search 大理 tourist 403 20013 0

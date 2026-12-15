@@ -1,0 +1,54 @@
+name: S6 E2E
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix backend
+          npm ci --prefix frontend
+          npm ci --prefix java-web/agency-web
+
+      - name: Build backend and java-web
+        run: |
+          npm run build --prefix backend
+          cd java-web && ./mvnw -B clean package -Dskip.frontend=true -DskipTests
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      # mock 模式只起 Vite，12 条用例验证前端交互/API 契约；
+      # 真实链路由本地 auto 模式跑，报告用 mode 注解区分，避免假绿。
+      - name: Run 12 E2E (mock mode)
+        env:
+          E2E_MODE: mock
+        run: bash e2e/run.sh --no-build
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            e2e-results.json
+            test-results/
+          retention-days: 14

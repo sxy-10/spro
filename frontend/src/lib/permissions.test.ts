@@ -129,10 +129,11 @@ export const runPermissionUnitTests = () => {
     // 回归：08 脚本补祖先菜单后，游客不得被误判成管理员
     ['游客无中台入口（关键回归）', !hasConsoleAccess(touristPerms)],
     ['游客不能进 admin 屏', !isScreenAllowed(touristPerms, true, 'admin')],
+    ['超管也不能进 admin 屏（C 端已移除，收归 Web 管理中台）', !isScreenAllowed(superPerms, true, 'admin')],
     ['空权限无中台入口', !hasConsoleAccess(emptyPerms) && !hasConsoleAccess(null)],
     ['社管有中台入口', hasConsoleAccess(agencyPerms)],
     ['超管有中台入口', hasConsoleAccess(superPerms)],
-    ['超管可以进 admin 屏', isScreenAllowed(superPerms, true, 'admin')],
+    ['超管可以进 admin 屏（已被移除，恒 false）', !isScreenAllowed(superPerms, true, 'admin')],
     ['前台菜单权限不放大成中台入口', !hasConsoleAccess(frontPerms)],
 
     // 验收点：取消 route:line:add 后按钮级失效，但中台入口仍在（还有 query）
@@ -143,7 +144,7 @@ export const runPermissionUnitTests = () => {
     ['游客可下钻智能体页', isScreenAllowed(touristPerms, true, 'agent')],
     ['游客可下钻行程页', isScreenAllowed(touristPerms, true, 'itinerary')],
     ['游客可达屏不含 admin', !deriveAllowedScreens(touristPerms, true).includes('admin')],
-    ['超管可达屏含 admin', deriveAllowedScreens(superPerms, true).includes('admin')],
+    ['超管可达屏不含 admin（已收归 Web 管理中台）', !deriveAllowedScreens(superPerms, true).includes('admin')],
     ['严格前台菜单模式', keys(frontPerms, true) === 'plan,explore,profile'],
 
     // 分工文档 4.2：权限树父子联动与半选

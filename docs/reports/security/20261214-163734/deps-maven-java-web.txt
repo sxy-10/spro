@@ -1,0 +1,6 @@
+﻿{
+    "status":  "BLOCKED",
+    "category":  "deps/maven",
+    "generatedAt":  "2026-12-14T08:37:41.9339378Z",
+    "reason":  "Caller specified -SkipMaven; OWASP Dependency-Check was not run"
+}

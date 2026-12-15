@@ -11,9 +11,22 @@ REM  lines like the JAR lookup below. Do NOT add chcp 65001 either.
 REM ============================================================
 
 REM Java BFF calls Node internal APIs (dashboard pre-agg / timers) with an
-REM HMAC key. It MUST equal backend\.env INTERNAL_API_SECRET, otherwise the
-REM big screen reports "backend unavailable" (HTTP 503).
-set "INTERNAL_API_SECRET=285bdc01a3099525e1526205c06e142161c02ad5a6a4db18a98480de4524d696"
+REM HMAC key. It MUST equal backend\.env INTERNAL_API_SECRET (>=32 chars).
+REM The secret is NOT hardcoded here anymore (gitleaks: committed secret).
+REM It is read from backend\.env at launch; the same value is inherited by the
+REM Node and Java child processes below. When the file is missing the key stays
+REM empty and the big screen reports "backend unavailable" (HTTP 503) - which
+REM is the intended fail-closed behaviour, not a script bug.
+set "INTERNAL_API_SECRET="
+REM Use the relative path (repo path may contain non-ASCII chars; findstr
+REM inside for /f breaks on %~dp0 with Chinese characters). We already cd'd here.
+if exist "backend\.env" (
+  for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"INTERNAL_API_SECRET=" backend\.env`) do set "%%a=%%b"
+)
+if not defined INTERNAL_API_SECRET (
+  echo [WARN] INTERNAL_API_SECRET not found in backend\.env.
+  echo        Internal APIs ^(timers / dashboard pre-agg^) will return 503.
+)
 
 echo ============================================================
 echo  Travel Agent - demo launcher

@@ -8,10 +8,14 @@
     "install:frontend": "cd frontend && npm install",
     "dev:backend": "cd backend && npm run dev",
     "dev:frontend": "cd frontend && npm run dev",
-    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\""
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "e2e": "powershell -ExecutionPolicy Bypass -File e2e/run.ps1",
+    "e2e:mock": "powershell -ExecutionPolicy Bypass -File e2e/run.ps1 -NoBuild -Mode mock",
+    "e2e:report": "npx playwright show-report playwright-report"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.2",
+    "@playwright/test": "^1.66.0",
     "@types/ioredis": "^4.28.10",
     "@types/passport": "^1.0.17",
     "@types/passport-jwt": "^4.0.1",
