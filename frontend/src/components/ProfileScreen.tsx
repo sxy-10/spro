@@ -239,7 +239,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // 移除收藏
   const handleRemoveFavorite = async (favId: string, favTitle: string) => {
     try {
-      await request(`/favorites/${favId}`,'DELETE');
+      // 必须显式传 {}：DELETE 不带请求体时前后端签名摘要不一致（后端按 JSON.stringify(req.body)='{}' 计算），会被判 403 请求签名无效
+      await request(`/favorites/${favId}`,'DELETE',{});
       setFavorites(prev => prev.filter(item => item.id !== favId));
       showToast(`已从收藏夹移除「${favTitle}」`);
     } catch (error) { showToast(error instanceof Error ? error.message : '移除失败'); }
@@ -496,12 +497,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     <div className="fav-card-footer">
                       <button
                         type="button"
-                        className="btn-remove-fav"
+                        className="btn-ghost-mini danger"
                         onClick={() => handleRemoveFavorite(item.id, item.title)}
                       >
                         取消收藏
                       </button>
-                      {item.canShare && <button type="button" onClick={async () => {
+                      {item.canShare && <button type="button" className="btn-ghost-mini" onClick={async () => {
                         try { await request(`/favorites/${item.id}`,'PATCH',{is_public:!item.isPublic}); refreshCenter(); }
                         catch (error) { showToast(error instanceof Error ? error.message : '更新失败'); }
                       }}>{item.isPublic ? '设为私密' : '公开收藏'}</button>}
@@ -543,14 +544,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </p>
 
             <div className="modal-scroll-list">
-              <form onSubmit={async event => {
+              <form className="sub-add-form" onSubmit={async event => {
                 event.preventDefault();
                 if (!topic.trim()) return;
                 try { await addSubscription('CITY',topic.trim()); setTopic(''); refreshCenter(); }
                 catch (error) { showToast(error instanceof Error ? error.message : '添加失败'); }
               }}>
-                <input value={topic} onChange={e => setTopic(e.target.value)} maxLength={50} placeholder="输入城市名称" aria-label="订阅城市" />
-                <button type="submit" disabled={!topic.trim()}>添加订阅</button>
+                <input className="sub-add-input" value={topic} onChange={e => setTopic(e.target.value)} maxLength={50} placeholder="输入城市名称" aria-label="订阅城市" />
+                <button type="submit" className="sub-add-submit" disabled={!topic.trim()}>添加订阅</button>
               </form>
               {!centerLoading && subscriptions.length===0 && (
                 <div className="modal-empty-state">
@@ -590,7 +591,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     >
                       <span>了解目的地 <Icon name="arrow-right" size={13} /></span>
                     </button>
-                    <button type="button" onClick={async ()=>{
+                    <button type="button" className="btn-ghost-mini danger" onClick={async ()=>{
                       try { await request(`/subscriptions/${sub.id}`,'DELETE',{}); refreshCenter(); }
                       catch (error) { showToast(error instanceof Error ? error.message : '取消失败'); }
                     }}>取消订阅</button>
