@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Card, Col, Form, Input, Modal, Popconfirm, Row, Select, Space, Statistic, Tag, Typography, message } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api, ApiError, qs } from '../../lib/http'
 import type { FinanceSummary, PageResult, RefundRequestRow, RefundRow, SettlementRow } from '../../lib/types'
 import { Permission } from '../../components/Permission'
@@ -16,6 +16,8 @@ const SETTLE_STATUS: Record<SettlementRow['status'], { text: string; color: stri
   SETTLED: { text: '已结算', color: 'green' },
   REJECTED: { text: '已驳回', color: 'red' },
 }
+
+type AgencyOption = { agency_id: number | string; agency_name: string }
 
 export default function FinancePage() {
   const [summary, setSummary] = useState<FinanceSummary | null>(null)
@@ -33,12 +35,16 @@ export default function FinancePage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [agencies, setAgencies] = useState<AgencyOption[]>([])
+  const [form] = Form.useForm<{ agency_id: string; period_label: string }>()
 
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      // 财务三查（summary / settlements / refunds）口径同源：全部来自 finance:platform 域
+      // 财务四查（summary / settlements / refunds / pending）口径同源：全部来自 finance:platform 域
       const [sum, list, ref, wait] = await Promise.all([
         api.get<FinanceSummary>('/api/platform/finance/summary'),
         api.get<PageResult<SettlementRow>>(
@@ -63,6 +69,13 @@ export default function FinancePage() {
     void load()
   }, [load])
 
+  // 生成结算单弹窗的机构下拉；平台财务角色同时具备 system:agency:query
+  useEffect(() => {
+    void api.get<PageResult<AgencyOption>>('/api/platform/agencies?page=1&size=100&status=ACTIVE')
+      .then((r) => setAgencies(r.list))
+      .catch(() => setAgencies([]))
+  }, [])
+
   async function confirmSettle(row: SettlementRow) {
     setConfirming(row.settlement_id)
     try {
@@ -73,6 +86,28 @@ export default function FinancePage() {
       setError(e instanceof ApiError ? e.message : String(e))
     } finally {
       setConfirming(null)
+    }
+  }
+
+  async function createSettle(values: { agency_id: string; period_label: string }) {
+    setCreating(true)
+    try {
+      const res = await api.post<{
+        settlement_no: string
+        order_count: number
+        payable_amount: string
+      }>('/api/platform/settlements', {
+        agency_id: String(values.agency_id),
+        period_label: values.period_label.trim(),
+      })
+      message.success(`已生成 ${res.settlement_no}（${res.order_count} 单，应付 ¥${res.payable_amount}）`)
+      setCreateOpen(false)
+      form.resetFields()
+      await load()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e))
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -105,9 +140,16 @@ export default function FinancePage() {
         title="财务结算"
         description="平台 GMV、机构结算单与退款监控；确认结算为不可逆操作"
         extra={
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
-            刷新
-          </Button>
+          <Space>
+            <Permission code="finance:platform:settle">
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+                生成结算单
+              </Button>
+            </Permission>
+            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+              刷新
+            </Button>
+          </Space>
         }
       />
 
@@ -313,6 +355,38 @@ export default function FinancePage() {
           ]}
         />
       </Card>
+
+      <Modal
+        title="生成结算单"
+        open={createOpen}
+        okText="生成"
+        cancelText="取消"
+        confirmLoading={creating}
+        onCancel={() => { setCreateOpen(false); form.resetFields() }}
+        onOk={() => { void form.validateFields().then(createSettle).catch(() => undefined) }}
+      >
+        <Form form={form} layout="vertical">
+          <Form.Item name="agency_id" label="结算机构" rules={[{ required: true, message: '请选择旅行社' }]}>
+            <Select
+              showSearch
+              placeholder="选择旅行社"
+              optionFilterProp="label"
+              options={agencies.map((a) => ({ value: String(a.agency_id), label: a.agency_name }))}
+            />
+          </Form.Item>
+          <Form.Item
+            name="period_label"
+            label="结算周期"
+            extra="例：2026-12 上半月（1–15 日支付）／2026-12 下半月（16 日至月末）／2026-12（整月）"
+            rules={[
+              { required: true, message: '请输入结算周期' },
+              { pattern: /^\d{4}-\d{2}(?:\s+(上半月|下半月))?$/, message: '格式应为 YYYY-MM、YYYY-MM 上半月或 YYYY-MM 下半月' },
+            ]}
+          >
+            <Input placeholder="如 2026-12 上半月" />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title={review?.action === 'approve' ? '通过退款申请' : '驳回退款申请'}

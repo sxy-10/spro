@@ -64,16 +64,20 @@ interface ConversationPlan {
 }
 
 /**
- * 四条会话覆盖大屏的三个接待域指标：
- *   - 2 条 ACTIVE + 有 assignee → 接待中
- *   - 1 条 ACTIVE + 无 assignee → 待接入（答辩时能指着说「这条正等着人接」）
+ * 五条会话覆盖大屏的三个接待域指标：
+ *   - 3 条 ACTIVE + 有 assignee → 接待中（001/002/003，均有客服话术，工作台能看到客服气泡）
+ *   - 1 条 ACTIVE + 无 assignee → 待接入（005，只有游客消息，答辩时能指着说「这条正等着人接」）
  *   - 1 条 CLOSED → 今日会话数里算一条历史
+ *
+ * 003 曾经 agentId=null，造数据时「客服话术」的 senderId 通过 `?? touristId`
+ * 回退成游客本人，导致工作台接入后 24 条消息全靠左、没有客服气泡。现配真实客服。
  */
 const CONVERSATIONS: ConversationPlan[] = [
   { no: `${CONVERSATION_PREFIX}001`, title: '云南 6 日 · 咨询', touristId: 11, agentId: 1, status: 'ACTIVE', createdHoursAgo: 23 },
   { no: `${CONVERSATION_PREFIX}002`, title: '川西环线 · 咨询', touristId: 12, agentId: 20, status: 'ACTIVE', createdHoursAgo: 20 },
-  { no: `${CONVERSATION_PREFIX}003`, title: '三亚亲子 · 咨询', touristId: 13, agentId: null, status: 'ACTIVE', createdHoursAgo: 2 },
+  { no: `${CONVERSATION_PREFIX}003`, title: '三亚亲子 · 咨询', touristId: 13, agentId: 1, status: 'ACTIVE', createdHoursAgo: 2 },
   { no: `${CONVERSATION_PREFIX}004`, title: '青海湖 · 已结束', touristId: 2, agentId: 1, status: 'CLOSED', createdHoursAgo: 18 },
+  { no: `${CONVERSATION_PREFIX}005`, title: '待接入 · 咨询', touristId: 14, agentId: null, status: 'ACTIVE', createdHoursAgo: 1 },
 ];
 
 const log = (message: string) => console.log(message);
@@ -148,7 +152,7 @@ async function main(): Promise<void> {
     built.push({ id: conversationId, plan, seq: 0 });
   }
 
-  log(`[2/4] 建立会话：${built.length} 条（接待中 2 / 待接入 1 / 已关闭 1）`);
+  log(`[2/4] 建立会话：${built.length} 条（接待中 3 / 待接入 1 / 已关闭 1）`);
 
   /**
    * 造 24 小时消息。
@@ -167,12 +171,15 @@ async function main(): Promise<void> {
       cursor += 1;
       target.seq += 1;
 
-      // 游客先问、客服后答，交替出现
+      // 游客先问、客服后答，交替出现。
+      // 客服话术必须有真实的客服 senderId，绝不回退成 touristId——
+      // 否则消息在库里全挂游客名下，工作台接入后看不到任何客服气泡。
+      // 待接入会话（agentId=null）的"客服话术"也归到客服 1，保证气泡方向正确。
       const fromTourist = index % 2 === 0;
       const line = fromTourist
         ? TOURIST_LINES[(target.seq + index) % TOURIST_LINES.length]
         : AGENT_LINES[(target.seq + index) % AGENT_LINES.length];
-      const senderId = fromTourist ? target.plan.touristId : target.plan.agentId ?? target.plan.touristId;
+      const senderId = fromTourist ? target.plan.touristId : target.plan.agentId ?? 1;
 
       // 索引 23 = 本小时 → 0 小时前；索引 0 = 24 小时前
       const hoursAgo = 23 - bucket;

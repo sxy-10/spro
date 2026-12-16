@@ -215,7 +215,14 @@ public class PlatformController {
         return ApiResult.ok(node.get("/v1/platform/settlements" + query(params), Sessions.requireToken(request)));
     }
 
-    /** 确认结算：Node 幂等写（write()），重复确认返回 409「已结算」。 */
+    /** 生成结算单：按机构+周期实时汇总可结算订单；Node 幂等校验（同机构同周期已存在返回 409）。 */
+    @PostMapping("/api/platform/settlements")
+    public ApiResult<JsonNode> createSettlement(@RequestBody Map<String, Object> body,
+                                                HttpServletRequest request) {
+        return ApiResult.ok(node.post("/v1/platform/settlements", body, Sessions.requireToken(request)));
+    }
+
+    /** 确认结算：Node 先按周期重算金额再回填订单，重复确认返回 409「已结算」。 */
     @PostMapping("/api/platform/settlements/{id}/confirm")
     public ApiResult<JsonNode> confirmSettlement(@PathVariable String id, HttpServletRequest request) {
         return ApiResult.ok(node.post("/v1/platform/settlements/" + numeric(id) + "/confirm", Map.of(),

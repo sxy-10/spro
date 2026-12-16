@@ -26,7 +26,8 @@ import { matchPhone } from '../lib/fieldCrypto.js';
  *   GET  /platform/orders                    全量订单               analytics:platform:query
  *   GET  /platform/finance/summary           财务 KPI               finance:platform:query
  *   GET  /platform/settlements               结算单列表             finance:platform:query
- *   POST /platform/settlements/:id/confirm   确认结算（幂等写）      finance:platform:settle
+ *   POST /platform/settlements               生成结算单（按机构+周期汇总重算） finance:platform:settle
+ *   POST /platform/settlements/:id/confirm   确认结算（按周期重算+回填，幂等写） finance:platform:settle
  *   GET  /platform/refunds                   退款记录               finance:platform:query
  *   GET  /platform/ai-service                AI 服务监控            ai:service:query
  *   PUT  /platform/ai-service/config         服务配置               ai:service:config
@@ -46,6 +47,65 @@ const audit = async (conn: import('mysql2/promise').PoolConnection | typeof pool
 
 const userOf = (req: Request) =>
   (req.res!.locals as { user: { id: number; nickname: string } }).user;
+
+/** 平台佣金比例：应收 × (1 − 0.05) = 应付机构 */
+const SETTLE_RATE = 0.05;
+
+/**
+ * 解析结算周期标签 → [start, end)（ paid_at 字符串比较用）。
+ * 支持 'YYYY-MM 上半月'(01~15) / 'YYYY-MM 下半月'(16~月末) / 'YYYY-MM'(整月)。
+ * 解析失败返回 null，调用方据此退化口径（历史种子单保留原值）。
+ */
+const periodRange = (label: string): { start: string; end: string } | null => {
+  const m = /^(\d{4})-(\d{2})(?:\s+(上半月|下半月))?$/.exec(String(label).trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  if (mo < 1 || mo > 12) return null;
+  const part = m[3] ?? '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const start = `${y}-${pad(mo)}-${part === '下半月' ? '16' : '01'} 00:00:00`;
+  const nextY = mo === 12 ? y + 1 : y;
+  const nextMo = mo === 12 ? 1 : mo + 1;
+  const end = part === '上半月'
+    ? `${y}-${pad(mo)}-16 00:00:00`
+    : `${nextY}-${pad(nextMo)}-01 00:00:00`;
+  return { start, end };
+};
+
+/**
+ * 汇总某机构在给定周期内「可结算」订单的金额。
+ * 口径：CONFIRMED/COMPLETED、settlement_id IS NULL、paid_at 落在周期内。
+ * 应收直接取库，佣金/应付按 SETTLE_RATE 现算，杜绝种子手填死数与订单对不上。
+ */
+const settleAggregate = async (
+  conn: import('mysql2/promise').PoolConnection | typeof pool,
+  agencyId: string,
+  range: { start: string; end: string } | null,
+) => {
+  const params: unknown[] = [agencyId];
+  let periodCond = '';
+  if (range) {
+    periodCond = ' AND o.paid_at >= ? AND o.paid_at < ?';
+    params.push(range.start, range.end);
+  }
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS order_count, COALESCE(SUM(o.total_amount),0) AS gross_amount
+       FROM tour_order o JOIN travel_product tp ON tp.id=o.product_id
+      WHERE tp.agency_id=? AND o.status IN ('CONFIRMED','COMPLETED')
+        AND o.settlement_id IS NULL${periodCond}`,
+    params,
+  );
+  const gross = Math.round(Number(rows[0].gross_amount) * 100) / 100;
+  const commission = Math.round(gross * SETTLE_RATE * 100) / 100;
+  const payable = Math.round((gross - commission) * 100) / 100;
+  return {
+    order_count: Number(rows[0].order_count),
+    gross_amount: gross,
+    commission_amount: commission,
+    payable_amount: payable,
+  };
+};
 
 // ---------------------------------------------------------------------------
 // 平台工作台大盘
@@ -390,19 +450,113 @@ platform.get('/platform/settlements', requireAction('finance:platform', 'query')
     `SELECT COUNT(*) AS total FROM settlement st${where}`, params, p, { tieBreaker: 'st.id' }));
 }));
 
+/**
+ * 平台生成结算单（补齐缺口 1）：按机构 + 周期实时汇总可结算订单并算金额。
+ * 幂等：同机构同周期只允许一张单（409）；生成时不挂单，确认结算时才锁定订单。
+ */
+platform.post('/platform/settlements', requireAction('finance:platform', 'settle'), run(async (req, res) => {
+  const body = z.object({
+    agency_id: id,
+    period_label: z.string().trim().min(7).max(30)
+      .regex(/^\d{4}-\d{2}(?:\s+(上半月|下半月))?$/, '周期格式应为 YYYY-MM、YYYY-MM 上半月或 YYYY-MM 下半月')
+  }).strict().parse(req.body);
+  const range = periodRange(body.period_label);
+  if (!range) throw new ApiError(400, 20011, '结算周期无法解析');
+  const user = userOf(req);
+  await write(req, res, async (conn) => {
+    const [agencies] = await conn.query<RowDataPacket[]>(
+      'SELECT id, agency_name FROM travel_agency WHERE id=?', [body.agency_id]);
+    if (!agencies.length) throw new ApiError(404, 20016, '旅行社不存在');
+
+    const [existing] = await conn.query<RowDataPacket[]>(
+      'SELECT settlement_no, status FROM settlement WHERE agency_id=? AND period_label=? LIMIT 1',
+      [body.agency_id, body.period_label]);
+    if (existing.length) {
+      throw new ApiError(409, 20010,
+        `该机构此周期已存在结算单 ${existing[0].settlement_no}（${existing[0].status}）`);
+    }
+
+    const agg = await settleAggregate(conn, body.agency_id, range);
+    if (!agg.order_count) {
+      throw new ApiError(400, 20011, '该周期内没有可结算订单（需为已确认/已完成且未挂结算单）');
+    }
+
+    const ym = body.period_label.slice(0, 7).replace('-', '');
+    const prefix = `ST${ym}-`;
+    const [noRows] = await conn.query<RowDataPacket[]>(
+      'SELECT settlement_no FROM settlement WHERE settlement_no LIKE ? ORDER BY settlement_no DESC LIMIT 1',
+      [`${prefix}%`]);
+    const seq = noRows.length ? (parseInt(noRows[0].settlement_no.slice(prefix.length), 10) || 0) + 1 : 1;
+    const settlementNo = `${prefix}${String(seq).padStart(3, '0')}`;
+
+    const [rs] = await conn.query<ResultSetHeader>(
+      `INSERT INTO settlement (settlement_no, agency_id, period_label, order_count, gross_amount,
+         commission_rate, commission_amount, payable_amount, status)
+       VALUES (?,?,?,?,?,?,?,?,'PENDING')`,
+      [settlementNo, body.agency_id, body.period_label, agg.order_count, agg.gross_amount,
+        SETTLE_RATE, agg.commission_amount, agg.payable_amount]);
+
+    await audit(conn, user.id, user.nickname, '生成结算单', 'settlement', settlementNo,
+      `机构=${agencies[0].agency_name} 周期=${body.period_label} 订单=${agg.order_count} 应付=${agg.payable_amount}`);
+    return {
+      status: 201,
+      data: { settlement_id: String(rs.insertId), settlement_no: settlementNo, ...agg },
+    };
+  });
+}));
+
 platform.post('/platform/settlements/:id/confirm', requireAction('finance:platform', 'settle'), run(async (req, res) => {
   const sid = id.parse(req.params.id);
   const user = userOf(req);
   await write(req, res, async (conn) => {
-    const [rows] = await conn.query<RowDataPacket[]>('SELECT id, settlement_no, status FROM settlement WHERE id=? FOR UPDATE', [sid]);
+    const [rows] = await conn.query<RowDataPacket[]>(
+      'SELECT id, settlement_no, agency_id, period_label, status FROM settlement WHERE id=? FOR UPDATE', [sid]);
     if (!rows.length) throw new ApiError(404, 20016, '结算单不存在');
     if (rows[0].status === 'SETTLED') throw new ApiError(409, 20010, '该结算单已结算，请勿重复操作');
     if (rows[0].status === 'REJECTED') throw new ApiError(409, 20010, '该结算单已驳回，需先处理争议订单');
-    await conn.query(`UPDATE settlement SET status='SETTLED', settled_at=UTC_TIMESTAMP() WHERE id=?`, [sid]);
-    await conn.query(`UPDATE tour_order SET settlement_id=? WHERE settlement_id IS NULL AND status IN ('CONFIRMED','COMPLETED')
-       AND product_id IN (SELECT tp.id FROM (SELECT agency_id FROM settlement WHERE id=?) s JOIN travel_product tp ON tp.agency_id=s.agency_id)`, [sid, sid]);
-    await audit(conn, user.id, user.nickname, '确认结算', 'settlement', String(rows[0].settlement_no), '');
-    return { data: { settlement_id: String(sid), status: 'SETTLED' } };
+
+    const st = rows[0];
+    const range = periodRange(st.period_label);
+    const agg = await settleAggregate(conn, st.agency_id, range);
+
+    // 补齐缺口 2：按周期重算金额再写回。
+    // 历史种子单若对应该周期无可结算明细，保留种子金额，避免把演示数据清零。
+    const amountFields = agg.order_count > 0
+      ? ', order_count=?, gross_amount=?, commission_amount=?, payable_amount=?'
+      : '';
+    const amountParams = agg.order_count > 0
+      ? [agg.order_count, agg.gross_amount, agg.commission_amount, agg.payable_amount]
+      : [];
+    await conn.query(
+      `UPDATE settlement SET status='SETTLED', settled_at=UTC_TIMESTAMP()${amountFields} WHERE id=?`,
+      [...amountParams, sid]);
+
+    // 回填订单：限定机构 + paid_at 落在结算周期内，
+    // 修掉原实现「按 agency_id 把该社所有历史未结算单都吞进去」的缺陷。
+    const backfillParams: unknown[] = [sid, st.agency_id];
+    let periodCond = '';
+    if (range) {
+      periodCond = ' AND o.paid_at >= ? AND o.paid_at < ?';
+      backfillParams.push(range.start, range.end);
+    }
+    await conn.query(
+      `UPDATE tour_order o JOIN travel_product tp ON tp.id=o.product_id
+          SET o.settlement_id=?
+        WHERE o.settlement_id IS NULL AND o.status IN ('CONFIRMED','COMPLETED')
+          AND tp.agency_id=?${periodCond}`,
+      backfillParams);
+
+    await audit(conn, user.id, user.nickname, '确认结算', 'settlement', String(st.settlement_no),
+      `周期=${st.period_label} 重算订单=${agg.order_count} 应付=${agg.payable_amount}`);
+    return {
+      data: {
+        settlement_id: String(sid),
+        status: 'SETTLED',
+        recalculated: agg.order_count > 0,
+        order_count: agg.order_count,
+        payable_amount: agg.payable_amount,
+      },
+    };
   });
 }));
 
