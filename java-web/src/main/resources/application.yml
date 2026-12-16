@@ -14,6 +14,12 @@ server:
 spring:
   application:
     name: admin-web
+  # 上传：单文件 10MB，整请求 12MB（留出 multipart 边界开销）。
+  # 与 app.file.max-size-mb 保持一致，不一致时以两者较小值为准 —— 容器先拦，业务层再拦一次
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
   # 有意不再设置默认 profile：开发登录口（DevAuthController）已在 S2 删除，
   # 任何环境都必须走 Node 真实账号 + 图形验证码。
   jackson:
@@ -31,6 +37,23 @@ spring:
       # key 前缀：spring:session:sessions:{id}
       namespace: spring:session
       flush-mode: on_save
+  # 棒2：持久层。BFF 直连 MySQL，承接统计、台账、审计检索这类读多写少的查询，
+  # 免得为一条聚合 SQL 再从 Node 绕一圈。写操作仍归 Node（唯一写库方），这里只读。
+  #
+  # 变量刻意用 TAS_ 前缀而不是通用的 DB_*：开发机上 DB_PASSWORD 这类通用名
+  # 极容易被别的工具占位成无关值，届时 Java 侧会莫名 Access denied，
+  # 而 .env 里的真实口令却完全正确，排查成本极高。
+  datasource:
+    url: jdbc:mysql://${TAS_DB_HOST:127.0.0.1}:${TAS_DB_PORT:3306}/${TAS_DB_NAME:travel_agent_db}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${TAS_DB_USER:root}
+    password: ${TAS_DB_PASSWORD:root123}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 8
+      minimum-idle: 2
+      connection-timeout: 3000
+      # 库短暂不可用时不阻塞 BFF 启动：ORM 接口报 500 即可，不能连累转发链路
+      initialization-fail-timeout: -1
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
@@ -68,6 +91,16 @@ app:
   security:
     # 浏览器侧只持会话 Cookie，不得下发任何 token
     session-header-name: X-Trace-Id
+  # 棒2：文件存储多环境适配。开发机落本地磁盘，生产把 storage 换 oss 即可，
+  # 业务代码不用改；配错实现会启动失败而不是静默降级到本地盘。
+  file:
+    storage: ${FILE_STORAGE:local}
+    local-root: ${FILE_LOCAL_ROOT:${user.home}/travel-agent-uploads}
+    max-size-mb: 10
+    # 白名单只管声明层，真实类型由魔数嗅探兜底（改后缀骗不过去）
+    allowed-extensions: pdf,png,jpg,jpeg,zip,docx,xlsx
+    bucket: ${FILE_OSS_BUCKET:}
+    endpoint: ${FILE_OSS_ENDPOINT:}
   # S3 / rlzn：全文搜索 BFF 配置。
   # ES 连接参数在 Node 侧（ES_NODE 等环境变量），这里只配转发与限流，
   # 保证 ES 凭据不进入 Java 进程和前端产物。
@@ -77,6 +110,17 @@ app:
     query-timeout: 3s
     suggest-limit: 8
     rate-limit-per-minute: 120
+
+mybatis-plus:
+  configuration:
+    # 列必须是 snake_case、字段是 camelCase 的口径统一交给框架，不要手写 @TableField 堆满实体
+    map-underscore-to-camel-case: true
+    # 打开后能在日志里看到真实执行的 SQL 与耗时，答辩时可直接证明走的是 ORM 而不是假数据
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
 
 logging:
   level:
