@@ -1,5 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import svgCaptcha from 'svg-captcha';
@@ -27,9 +27,11 @@ import { aiAgentRouter } from './aiAgentRouter.js';
 import { invalidatePolicyCache } from '../auth/casbin.js';
 import { hashPassword, verifyPasswordConstantTime, checkLoginLockout, recordLoginFailure, clearLoginLockout } from '../auth/security.js';
 import { bearerToken, dropCachedUser, dropUserSessions } from '../auth/sessionCache.js';
+import { CHALLENGE_TTL_SECONDS, consumeChallenge, saveChallenge } from '../auth/challengeStore.js';
 import { listDict, isDictType } from '../db/dict.js';
-import { cacheDel } from '../db/redis.js';
 import { getHotRoutes, getHotSpots } from '../db/warmup.js';
+import { invalidateCatalog, readCatalog } from '../db/catalogCache.js';
+import { accountPhoneFields, matchPhone, phoneIndex, protectPhone } from '../lib/fieldCrypto.js';
 // S3 / rlzn：全文搜索事务内双写 outbox（与业务写同事务，保证不丢变更）
 import { enqueueSearchSync, routeRowToPayload } from '../search/outbox.js';
 
@@ -62,45 +64,6 @@ const orderFields = `id,id AS order_id,product_id AS route_id,DATE_FORMAT(travel
 const todayCst = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const text = (max: number) => z.string().trim().min(1).max(max);
 
-/* ------------------------------------------------------------------ *
- * 组员4 补丁：图形验证码 / 短信验证码 / 令牌刷新
- * 1. 图形验证码为「服务端存 captcha_id → code，5 分钟过期，校验即消费」，
- *    登录时必须带 X-Captcha-Id，按图片上的字符校验（忽略大小写与首尾空格）。
- *    已移除历史遗留的固定 aaaa 后门——它让验证码形同虚设。
- * 2. 短信验证码由 /auth/sms/send 下发 6 位随机码，登录/重置密码按该码校验；
- *    同样已移除固定 123456 后门，只有真正收到的码才能通过。
- * 3. 新增 /auth/refresh，供前端 401 时静默换票（滑动续期，复用 api_session）。
- * 单体演示用内存表足够；多实例部署请换成 Redis（ioredis 已在依赖内）。
- * ------------------------------------------------------------------ */
-const captchaStore = new Map<string, { code: string; expiresAt: number }>();
-const smsCodeStore = new Map<string, { code: string; expiresAt: number }>();
-const CAPTCHA_TTL_MS = 5 * 60 * 1000;
-const SMS_TTL_MS = 5 * 60 * 1000;
-const codeStores = [captchaStore, smsCodeStore];
-const sweepTimer = setInterval(() => {
-  const now = Date.now();
-  for (const store of codeStores) {
-    for (const [key, value] of store) if (value.expiresAt <= now) store.delete(key);
-  }
-}, 60_000);
-sweepTimer.unref();
-
-/**
- * 校验并消费一次性验证码。
- * 一次性：无论对错都立即删除该 key，避免同一张图/同一个码被反复尝试（防重放）。
- * 图形验证码按图片字符比对，统一转小写后比较，因此大小写都能通过。
- */
-const consumeCode = (
-  store: Map<string, { code: string; expiresAt: number }>,
-  key: string,
-  code: string
-): boolean => {
-  const record = store.get(key);
-  store.delete(key);
-  if (!record || record.expiresAt <= Date.now()) return false;
-  return record.code === code.trim().toLowerCase();
-};
-
 /** 签发 access token + refresh token（refresh 用 typ 标记，避免被当成 access token 使用） */
 const issueTokens = (userId: string, sessionId: string) => ({
   token: jwt.sign({}, secret(), { algorithm: 'HS256', subject: userId, jwtid: sessionId, expiresIn: '30m', issuer: 'travel-agent', audience: 'travel-client' }),
@@ -116,10 +79,23 @@ api.post('/auth/register', run(async (req, res) => {
   await rateLimit(`auth:${req.ip}`, 10);
   const passwordHash = await hashPassword(body.password);
   await write(req, res, async conn => {
-    const [existing] = await conn.query<RowDataPacket[]>('SELECT id FROM sys_user WHERE phone=? LIMIT 1', [body.mobile]);
+    const lookup = matchPhone('phone', body.mobile);
+    const [existing] = await conn.query<RowDataPacket[]>(`SELECT id FROM sys_user WHERE ${lookup.sql} LIMIT 1`, lookup.params);
     if (existing.length) throw new ApiError(400, 10001, '该手机号已注册，请直接登录');
-    await conn.query('INSERT INTO sys_user(username,phone,password_hash) VALUES (?,?,?)', [body.mobile, body.mobile, passwordHash]);
-    const [rows] = await conn.query<RowDataPacket[]>('SELECT CAST(id AS CHAR) AS user_id FROM sys_user WHERE phone=?', [body.mobile]);
+    try {
+      await conn.query('INSERT INTO sys_user SET ?', {
+        ...accountPhoneFields(body.mobile, body.mobile),
+        password_hash: passwordHash
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ER_DUP_ENTRY') {
+        throw new ApiError(409, 20015, '该手机号已注册，请直接登录');
+      }
+      throw error;
+    }
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT CAST(id AS CHAR) AS user_id FROM sys_user WHERE ${lookup.sql}`, lookup.params
+    );
     const newUserId = rows[0]?.user_id;
     if (newUserId) {
       try {
@@ -139,7 +115,10 @@ api.post('/auth/login', run(async (req, res) => {
   const body = credentials.parse(req.body);
   await rateLimit(`auth:${req.ip}`, 10);
   await checkLoginLockout(body.mobile);
-  const [rows] = await pool.query<RowDataPacket[]>('SELECT id,password_hash FROM sys_user WHERE phone=? AND status=\'ACTIVE\'', [body.mobile]);
+  const lookup = matchPhone('phone', body.mobile);
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id,password_hash FROM sys_user WHERE ${lookup.sql} AND status='ACTIVE'`, lookup.params
+  );
   const valid = await verifyPasswordConstantTime(body.password, rows[0]?.password_hash);
   if (!rows.length || !valid) {
     await recordLoginFailure(body.mobile);
@@ -163,12 +142,13 @@ api.post('/auth/login/sms', run(async (req, res) => {
     await checkLoginLockout(body.mobile);
 
     // 短信验证码：只认 /auth/sms/send 实际下发的 6 位码（已移除固定 123456 后门）
-    if (!consumeCode(smsCodeStore, `${body.mobile}:login`, body.sms_code)) {
+    if (!(await consumeChallenge('sms', `${body.mobile}:login`, body.sms_code))) {
         await recordLoginFailure(body.mobile);
         throw new ApiError(400, 10001, '验证码错误或已过期');
     }
 
-    const [rows] = await pool.query<RowDataPacket[]>('SELECT id FROM sys_user WHERE phone=? AND status=\'ACTIVE\'', [body.mobile]);
+    const lookup = matchPhone('phone', body.mobile);
+    const [rows] = await pool.query<RowDataPacket[]>(`SELECT id FROM sys_user WHERE ${lookup.sql} AND status='ACTIVE'`, lookup.params);
     if (!rows.length) {
         await recordLoginFailure(body.mobile);
         throw new ApiError(400, 10001, '该手机号尚未注册，请先注册');
@@ -191,12 +171,13 @@ api.post('/auth/reset-password', run(async (req, res) => {
     await rateLimit(`auth:${req.ip}`, 10);
 
     // 短信验证码：与登录共用一套下发/校验逻辑（scene=reset），只认实际下发的码
-    if (!consumeCode(smsCodeStore, `${body.mobile}:reset`, body.sms_code)) {
+    if (!(await consumeChallenge('sms', `${body.mobile}:reset`, body.sms_code))) {
         throw new ApiError(400, 10001, '验证码错误或已过期');
     }
 
     // 防枚举：查询用户，无论是否存在都返回成功
-    const [rows] = await pool.query<RowDataPacket[]>('SELECT id FROM sys_user WHERE phone=?', [body.mobile]);
+    const lookup = matchPhone('phone', body.mobile);
+    const [rows] = await pool.query<RowDataPacket[]>(`SELECT id FROM sys_user WHERE ${lookup.sql}`, lookup.params);
 
     if (rows.length > 0) {
         const newPasswordHash = await hashPassword(body.new_password);
@@ -225,10 +206,7 @@ api.get('/auth/captcha', run(async (_req, res) => {
         ignoreChars: '0o1ilI'
     });
     const captchaId = randomUUID();
-    captchaStore.set(captchaId, {
-        code: captcha.text.toLowerCase(),
-        expiresAt: Date.now() + CAPTCHA_TTL_MS
-    });
+    await saveChallenge('captcha', captchaId, captcha.text);
     reply(res, {
         captcha_id: captchaId,
         captcha_image: captcha.data,
@@ -240,14 +218,17 @@ api.get('/auth/captcha', run(async (_req, res) => {
 // 发送短信验证码（开发环境直接把码回传，生产环境需接真实短信网关）
 api.post('/auth/sms/send', run(async (req, res) => {
     const body = z.object({ mobile, scene: z.enum(['login', 'reset']).default('login') }).strict().parse(req.body);
+    if (process.env.NODE_ENV === 'production') {
+      throw new ApiError(503, 50001, '短信服务暂未开通');
+    }
     await rateLimit(`sms:ip:${req.ip}`, 10);
     await rateLimit(`sms:mobile:${body.mobile}`, 3);
-    const smsCode = String(Math.floor(100000 + Math.random() * 900000));
-    smsCodeStore.set(`${body.mobile}:${body.scene}`, { code: smsCode, expiresAt: Date.now() + SMS_TTL_MS });
+    const smsCode = String(randomInt(100000, 1000000));
+    await saveChallenge('sms', `${body.mobile}:${body.scene}`, smsCode);
     reply(res, {
         sent: true,
-        expires_in: 300,
-        ...(process.env.NODE_ENV === 'production' ? {} : { dev_code: smsCode })
+        expires_in: CHALLENGE_TTL_SECONDS,
+        dev_code: smsCode
     });
 }));
 
@@ -267,16 +248,16 @@ api.post('/auth/login/account', run(async (req, res) => {
     if (!captchaId) {
         throw new ApiError(400, 10001, '图形验证码已失效，请点击图片刷新后重试');
     }
-    if (!consumeCode(captchaStore, captchaId, body.captcha_code)) {
+    if (!(await consumeChallenge('captcha', captchaId, body.captcha_code))) {
         throw new ApiError(400, 10001, '图形验证码错误或已过期');
     }
 
     await checkLoginLockout(body.account);
 
+    const lookup = matchPhone('phone', body.account);
     const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT id, phone, password_hash FROM sys_user 
-     WHERE (phone = ? OR username = ?) AND status = 'ACTIVE'`,
-        [body.account, body.account]
+        `SELECT id, password_hash FROM sys_user WHERE (${lookup.sql} OR username=?) AND status='ACTIVE'`,
+        [...lookup.params, body.account]
     );
 
     const valid = await verifyPasswordConstantTime(body.password, rows[0]?.password_hash);
@@ -318,9 +299,15 @@ api.get('/routes', optionalAuth, run(async (req, res) => {
   reply(res, await list(pool, `SELECT ${routeFields} ${where}`, `SELECT COUNT(*) total ${where}`, params, p));
 }));
 api.get('/routes/:id', run(async (req, res) => {
-  const [rows] = await pool.query<RowDataPacket[]>(`SELECT ${routeFields},description FROM travel_product WHERE id=? AND status='ON_SALE'`, [id.parse(req.params.id)]);
-  if (!rows.length) throw new ApiError(404, 20016, '线路不存在');
-  reply(res, rows[0]);
+  const routeId = id.parse(req.params.id);
+  const route = await readCatalog(`catalog:route:${routeId}`, async () => {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT ${routeFields},description FROM travel_product WHERE id=? AND status='ON_SALE'`, [routeId]
+    );
+    return rows[0] ?? null;
+  }, 120);
+  if (!route) throw new ApiError(404, 20016, '线路不存在');
+  reply(res, route);
 }));
 api.get('/routes/:id/stock', run(async (req, res) => {
   const routeId=id.parse(req.params.id);
@@ -594,7 +581,14 @@ api.post('/orders', run(async(req,res)=>{
     await lockSeats(conn,body.route_id,body.travel_date,body.people_count);
     const orderNo=generateUlid();
     // MySQL DECIMAL arithmetic retains cents exactly.
-    await conn.query(`INSERT INTO tour_order(order_no,user_id,product_id,traveler_count,total_amount,contact_phone,travel_date,is_stock_locked,expires_at) VALUES (?,?,?,?,CAST(? AS DECIMAL(12,2))*?,?,?,1,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 15 MINUTE))`,[orderNo,res.locals.user.id,body.route_id,body.people_count,routes[0].base_price_rmb,body.people_count,body.contact_mobile,body.travel_date]);
+    const contactIndex = phoneIndex(body.contact_mobile);
+    await conn.query(
+      `INSERT INTO tour_order(order_no,user_id,product_id,traveler_count,total_amount,contact_phone,travel_date,is_stock_locked,expires_at
+       ${contactIndex ? ',contact_phone_lookup' : ''}) VALUES (?,?,?,?,CAST(? AS DECIMAL(12,2))*?,?,?,1,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 15 MINUTE)
+       ${contactIndex ? ',?' : ''})`,
+      [orderNo,res.locals.user.id,body.route_id,body.people_count,routes[0].base_price_rmb,body.people_count,
+        protectPhone(body.contact_mobile),body.travel_date,...(contactIndex ? [contactIndex] : [])]
+    );
     await notifyUserQuietly({
       userId: Number(res.locals.user.id),
       category: 'ORDER',
@@ -874,7 +868,7 @@ api.post('/admin/routes', requirePermission('route:line:add'), run(async(req,res
     await enqueueSearchSync(conn, 'route', String(rows[0].id), 'UPSERT', routeRowToPayload(docRows[0]), res.locals.traceId);
     return {data:rows[0],status:201};
   });
-  await cacheDel('routes:hot');
+  await invalidateCatalog('routes:hot');
 }));
 api.patch('/admin/routes/:id', requirePermission('route:line:update'), run(async(req,res)=>{
   const routeId=id.parse(req.params.id);
@@ -923,7 +917,7 @@ api.patch('/admin/routes/:id', requirePermission('route:line:update'), run(async
     await enqueueSearchSync(conn, 'route', routeId, 'UPSERT', routeRowToPayload(docRows[0]), res.locals.traceId);
     return {data:updated[0]};
   });
-  await cacheDel('routes:hot');
+  await invalidateCatalog('routes:hot', `catalog:route:${routeId}`);
 }));
 // 下架线路：软删除，保留历史订单和财务口径；重新上架走 PATCH status=ON_SALE。
 api.delete('/admin/routes/:id', requirePermission('route:line:delete'), run(async(req,res)=>{
@@ -945,7 +939,7 @@ api.delete('/admin/routes/:id', requirePermission('route:line:delete'), run(asyn
     await enqueueSearchSync(conn, 'route', routeId, 'UPSERT', routeRowToPayload(docRows[0]), res.locals.traceId);
     return {data:{route_id:String(routeId),status:'OFF_SALE'}};
   });
-  await cacheDel('routes:hot');
+  await invalidateCatalog('routes:hot', `catalog:route:${routeId}`);
 }));
 api.get('/admin/orders', requirePermission('order:manage:query'), run(async(req,res)=>{
   const p=page(req.query,['created_at','total_amount'],{status:z.enum(['CREATED','PAID','REFUNDING','CANCELED','COMPLETED','REFUNDED']).optional()});

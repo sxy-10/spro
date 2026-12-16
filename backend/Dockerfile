@@ -35,6 +35,10 @@ WORKDIR /app
 COPY --from=build /build/backend/dist ./dist
 COPY --from=build /build/backend/node_modules ./node_modules
 COPY --from=build /build/backend/package.json ./package.json
+# One-off field migration for an existing volume, invoked with application writers stopped.
+COPY backend/scripts/migrate.ts ./scripts/migrate.ts
+COPY backend/src/lib/fieldCrypto.ts ./src/lib/fieldCrypto.ts
+COPY database /database
 # travel-agent-system 这个 file:.. 依赖在 node_modules 里是指向父目录的软链，
 # 其解析目标（根包的 package.json）需放在 /package.json，即 /app/node_modules/ 的上一级。
 # 虽未被源码 import，保留可避免个别工具链在 require 时报错。

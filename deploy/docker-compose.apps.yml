@@ -36,12 +36,15 @@ services:
       ES_NODE: http://elasticsearch:9200
       # JWT / 内部接口密钥从宿主 .env 注入（禁止硬编码进镜像）
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET before starting compose}
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?Set FIELD_ENCRYPTION_KEY before starting compose}
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?Set INTERNAL_API_SECRET before starting compose}
       # Java BFF 容器来自 compose 内网段（172.x），需放行私网来源
       INTERNAL_ALLOWED_IPS: ${INTERNAL_ALLOWED_IPS:-127.0.0.1,::1}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      LLM_ALLOWED_HOSTS: ${LLM_ALLOWED_HOSTS:-}
+      SEARCH_WEBHOOK_ALLOWED_HOSTS: ${SEARCH_WEBHOOK_ALLOWED_HOSTS:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
       TOOL_MODE: ${TOOL_MODE:-mock}
       AI_DISABLED: ${AI_DISABLED:-0}
@@ -69,6 +72,7 @@ services:
       SERVER_PORT: "8080"
       # Node API 集群地址，走容器服务名（可由 nginx 再前置一层，这里直连服务名轮询）
       NODE_BASE_URL: http://node-api:3001
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?Set FIELD_ENCRYPTION_KEY before starting compose}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_PASSWORD: ""

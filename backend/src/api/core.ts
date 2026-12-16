@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
 import { tokenBucket } from '../db/redis.js';
+import { readPhone } from '../lib/fieldCrypto.js';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: number, message: string) { super(message); }
@@ -37,7 +38,7 @@ export const id = z.string().regex(/^[1-9]\d{0,19}$/);
 export const mobile = z.string().regex(/^1\d{10}$/);
 export const utc = z.string().datetime({ offset: false });
 export const money = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/).refine(v => Number(v) > 0);
-export const maskMobile = (value: string | null) => value?.replace(/^(\d{3})\d+(\d{4})$/, '$1****$2') ?? null;
+export const maskMobile = (value: string | null) => readPhone(value)?.replace(/^(\d{3})\d+(\d{4})$/, '$1****$2') ?? null;
 export async function authenticate(req: Request, res: Response, next: NextFunction) {
   try {
     await verifyUser(req, res);

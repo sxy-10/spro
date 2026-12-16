@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from './connection.js';
 import { cacheDel, cacheGetJson, cacheSetJson } from './redis.js';
+import { staggeredTtl } from './catalogCache.js';
 
 /**
  * 基础字典（组员1 · 阶段一「字典进 Redis」）
@@ -78,7 +79,7 @@ export async function listDict(type: DictType): Promise<DictItem[]> {
     try {
       const items = await queryDict(type);
       // Redis 不可用时内部返回 false，不抛异常，不影响本次返回
-      await cacheSetJson(cacheKey, items, DICT_TTL_SECONDS);
+      await cacheSetJson(cacheKey, items, staggeredTtl(DICT_TTL_SECONDS));
       return items;
     } finally {
       inflight.delete(type);
@@ -99,7 +100,7 @@ export async function invalidateDict(type?: DictType): Promise<void> {
 export async function refreshDict(type: DictType): Promise<DictItem[]> {
   await invalidateDict(type);
   const items = await queryDict(type);
-  await cacheSetJson(cacheKeyOf(type), items, DICT_TTL_SECONDS);
+  await cacheSetJson(cacheKeyOf(type), items, staggeredTtl(DICT_TTL_SECONDS));
   return items;
 }
 

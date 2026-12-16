@@ -12,6 +12,7 @@
  */
 import { cacheGetJson, cacheSetJson } from '../../db/redis.js';
 import { pool } from '../../db/connection.js';
+import { externalHttpsUrl } from '../../lib/outboundUrl.js';
 
 export type ToolErrorCode =
   | 'TOOL_NO_KEY'
@@ -79,6 +80,12 @@ export async function fetchJson<T>(
   const retryDelayMs = Math.max(0, options.retryDelayMs ?? 100);
   const doFetch = options.fetchImpl ?? globalThis.fetch;
   const startedAt = Date.now();
+  let endpoint: string;
+  try {
+    endpoint = externalHttpsUrl(url, ['restapi.amap.com']).toString();
+  } catch {
+    return { data: null, error: new ToolError('TOOL_UNAVAILABLE', '高德请求地址未获允许'), attempts: 0, latencyMs: 0 };
+  }
   let attempts = 0;
   let lastError: ToolError = new ToolError('TOOL_UNAVAILABLE', '尚未发起请求');
 
@@ -93,7 +100,7 @@ export async function fetchJson<T>(
         }, timeoutMs);
       });
       const response = await Promise.race([
-        doFetch(url, { signal: controller.signal, headers: options.headers }),
+        doFetch(endpoint, { signal: controller.signal, headers: options.headers, redirect: 'error' }),
         timeoutPromise
       ]);
       if (!response.ok) {

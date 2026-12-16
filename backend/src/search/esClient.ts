@@ -340,6 +340,7 @@ export class EsClient {
     try {
       const response = await fetch(url, {
         method,
+        redirect: 'error',
         headers: { ...this.headers, 'Content-Type': contentType },
         body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
         signal: controller.signal

@@ -7,13 +7,17 @@ import com.example.adminweb.orm.dto.DailyCount;
 import com.example.adminweb.orm.dto.ProductRank;
 import com.example.adminweb.orm.dto.StatusCount;
 import com.example.adminweb.orm.entity.SysAuditLog;
+import com.example.adminweb.security.DecryptField;
 import com.example.adminweb.orm.service.OpsQueryService;
 import com.example.adminweb.web.ApiResult;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -31,6 +35,18 @@ import java.util.Map;
 public class OrmQueryController {
 
     private final OpsQueryService opsQueryService;
+
+    public record OrderContact(long orderId, @DecryptField String contactPhone) {}
+
+    /** 为平台运营人员返回指定订单的脱敏联系方式。 */
+    @GetMapping("/orders/{orderId}/contact")
+    public ApiResult<OrderContact> orderContact(@PathVariable long orderId) {
+        var order = opsQueryService.orderContact(orderId);
+        if (order == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "订单不存在");
+        }
+        return ApiResult.ok(new OrderContact(order.getId(), order.getContactPhone()));
+    }
 
     /**
      * 平台总览聚合。

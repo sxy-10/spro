@@ -8,7 +8,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $env:E2E_MODE = $Mode
 $env:VITE_AUTH_PERSIST = '1'
-$env:REDIS_DISABLED = '1'
+$env:REDIS_DISABLED = '0'
+$env:REDIS_KEY_PREFIX = 'spro:e2e:' + [guid]::NewGuid().ToString('N') + ':'
 $Root = Split-Path -Parent $PSScriptRoot
 $Runtime = Join-Path $PSScriptRoot '.runtime'
 New-Item -ItemType Directory -Force -Path $Runtime | Out-Null
@@ -60,6 +61,7 @@ try {
   Write-Host '[5/6] wait health'
   if ($env:E2E_MODE -ne 'mock') {
     Wait-Url 'http://127.0.0.1:3001/v1/health'
+    Wait-Url 'http://127.0.0.1:3001/v1/auth/captcha'
     Wait-Url 'http://127.0.0.1:8080/api/ping'
   }
   Wait-Url 'http://127.0.0.1:5173/'

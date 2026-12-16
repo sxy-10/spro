@@ -1,6 +1,7 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from './connection.js';
-import { cacheGetJson, cacheSetJson, getRedis, isRedisReady } from './redis.js';
+import { getRedis, isRedisReady } from './redis.js';
+import { readCatalog } from './catalogCache.js';
 
 interface HotList {
   list: RowDataPacket[];
@@ -65,17 +66,13 @@ async function fetchHotSpots(): Promise<HotList> {
 }
 
 async function getOrLoadHotList(key: 'routes:hot' | 'spots:hot', load: () => Promise<HotList>): Promise<HotList> {
-  const cached = await cacheGetJson<HotList>(key);
-  if (cached) {
-    recordCacheResult(key, true);
-    return cached;
-  }
-
-  recordCacheResult(key, false);
-  const value = await load();
-  const stored = await cacheSetJson(key, value, HOT_CACHE_TTL_SECONDS);
-  log('catalog.cache.fill', { key, stored });
-  return value;
+  let loaded = false;
+  const result = await readCatalog(key, () => {
+    loaded = true;
+    return load();
+  }, HOT_CACHE_TTL_SECONDS);
+  recordCacheResult(key, !loaded);
+  return result ?? { list: [], total: 0, has_more: false };
 }
 
 export const getHotRoutes = (): Promise<HotList> =>

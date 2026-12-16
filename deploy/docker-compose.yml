@@ -46,6 +46,7 @@ services:
       - ../database/22_seckill_activity.sql:/docker-entrypoint-initdb.d/22_seckill_activity.sql:ro
       - ../database/23_notification.sql:/docker-entrypoint-initdb.d/23_notification.sql:ro
       - ../database/24_chat_attachment.sql:/docker-entrypoint-initdb.d/24_chat_attachment.sql:ro
+      - ../database/41_sensitive_fields.sql:/docker-entrypoint-initdb.d/41_sensitive_fields.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\""]
       interval: 5s

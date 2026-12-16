@@ -7,6 +7,7 @@ import com.example.adminweb.orm.dto.DailyCount;
 import com.example.adminweb.orm.dto.ProductRank;
 import com.example.adminweb.orm.dto.StatusCount;
 import com.example.adminweb.orm.entity.SysAuditLog;
+import com.example.adminweb.orm.entity.TourOrder;
 import com.example.adminweb.orm.mapper.SysAuditLogMapper;
 import com.example.adminweb.orm.mapper.SysPermissionMapper;
 import com.example.adminweb.orm.mapper.SysUserMapper;
@@ -41,6 +42,10 @@ public class OpsQueryService {
     private final SysAuditLogMapper sysAuditLogMapper;
 
     private final SysPermissionMapper sysPermissionMapper;
+
+    public TourOrder orderContact(long orderId) {
+        return tourOrderMapper.selectContact(orderId);
+    }
 
     /**
      * 平台总览：一次返回大屏需要的全部聚合块。

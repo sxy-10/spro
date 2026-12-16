@@ -5,6 +5,7 @@
  * 运行：cd backend && npx tsx scripts/migrate.ts
  *      npx tsx scripts/migrate.ts --force        忽略账本，强制全部重跑
  *      npx tsx scripts/migrate.ts --db=xxx_verify 目标库换成别的名字（用于空库回归）
+ *      npx tsx scripts/migrate.ts --encrypt-fields 补齐字段加密结构并加密既有手机号
  *
  * 设计要点（2026-12-07 改造）
  *   1) 账本：每成功应用一个脚本，就向 schema_migrations 写一条
@@ -25,6 +26,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import mysql from 'mysql2/promise';
+import { fieldKey, phoneIndex, privateUsername, protectPhone, readPhone } from '../src/lib/fieldCrypto.js';
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = Number(process.env.DB_PORT) || 3306;
@@ -35,6 +37,7 @@ const cliDb = process.argv.find((arg) => arg.startsWith('--db='));
 const DB_NAME = cliDb ? cliDb.slice('--db='.length) : process.env.DB_NAME || 'travel_agent_db';
 const FORCE = process.argv.includes('--force');
 const USER_CENTER_ONLY = process.argv.includes('--user-center');
+const ENCRYPT_FIELDS = process.argv.includes('--encrypt-fields');
 
 /** 从当前工作目录（backend/）或仓库根目录定位 database/ */
 const resolveScriptDir = (): string => {
@@ -528,6 +531,69 @@ const tableExists = async (conn: mysql.Connection, table: string): Promise<boole
   return rows.length > 0;
 };
 
+async function encryptStoredPhones(conn: mysql.Connection) {
+  const fields = [
+    { table: 'sys_user', column: 'phone', username: true, lookup: 'phone_lookup' },
+    { table: 'tour_order', column: 'contact_phone', lookup: 'contact_phone_lookup' },
+    { table: 'tour_team_member', column: 'member_phone' }
+  ];
+  for (const table of ['sys_user', 'tour_order']) {
+    if (!(await tableExists(conn, table))) throw new Error(`字段加密迁移需要基础表 ${table}`);
+  }
+  const available = await tableExists(conn, 'tour_team_member') ? fields : fields.slice(0, 2);
+  // Check every encrypted value and detect plaintext/ciphertext duplicates before any update.
+  const accountPhones = new Set<string>();
+  for (const { table, column } of available) {
+    let cursor = '0';
+    for (;;) {
+      const [rows] = await conn.query<mysql.RowDataPacket[]>(
+        'SELECT CAST(id AS CHAR) AS id, ?? AS phone FROM ?? WHERE id>? AND ?? IS NOT NULL ORDER BY id LIMIT 500',
+        [column, table, cursor, column]
+      );
+      for (const row of rows) {
+        const index = phoneIndex(readPhone(row.phone));
+        if (table === 'sys_user' && index) {
+          if (accountPhones.has(index)) throw new Error('存在重复的账号手机号，请先处理重复账号');
+          accountPhones.add(index);
+        }
+      }
+      if (rows.length < 500) break;
+      cursor = rows[rows.length - 1].id;
+    }
+  }
+  await applyFile(conn, '41_sensitive_fields.sql');
+  for (const { table, column, username, lookup } of available) {
+    let total = 0;
+    let cursor = '0';
+    for (;;) {
+      await conn.beginTransaction();
+      try {
+        const [rows] = await conn.query<mysql.RowDataPacket[]>(
+          `SELECT CAST(id AS CHAR) AS id, ?? AS phone${username ? ',username' : ''}
+           FROM ?? WHERE id>? AND ?? IS NOT NULL ORDER BY id LIMIT 100 FOR UPDATE`,
+          [column, table, cursor, column]
+        );
+        for (const row of rows) {
+          const plain = readPhone(row.phone);
+          if (row.phone !== plain) continue;
+          const changes: Record<string, string | null> = { [column]: protectPhone(plain) };
+          if (lookup) changes[lookup] = phoneIndex(plain);
+          if (username) changes.username = privateUsername(row.username, plain);
+          await conn.query('UPDATE ?? SET ? WHERE id=?', [table, changes, row.id]);
+          total++;
+        }
+        await conn.commit();
+        if (rows.length < 100) break;
+        cursor = rows[rows.length - 1].id;
+      } catch (error) {
+        await conn.rollback();
+        throw error;
+      }
+    }
+    console.log(`[migrate] ${table}.${column} 已加密 ${total} 行`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
@@ -549,6 +615,13 @@ const run = async () => {
   });
 
   try {
+    if (ENCRYPT_FIELDS) {
+      if (!fieldKey()) throw new Error('--encrypt-fields 需要配置 FIELD_ENCRYPTION_KEY');
+      await conn.query('USE ??', [DB_NAME]);
+      await ensureLedger(conn);
+      await encryptStoredPhones(conn);
+      return;
+    }
     if (USER_CENTER_ONLY) {
       await conn.query('USE ??', [DB_NAME]);
       for (const table of ['sys_user', 'sys_role', 'sys_permission', 'sys_role_permission', 'user_favorite', 'tour_order', 'chat_message']) {
@@ -606,6 +679,8 @@ const run = async () => {
     await applyFile(conn, '28_agency_plan_permission.sql');
     // S4：补 comment:add 权限码（景点评价提交，两段码只能建成 MENU，见脚本头注释）
     await applyFile(conn, '29_fix_comment_permission.sql');
+    if (fieldKey()) await encryptStoredPhones(conn);
+    else await applyFile(conn, '41_sensitive_fields.sql');
 
     const [tables] = await conn.query<mysql.RowDataPacket[]>(
       'SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ?',

@@ -6,6 +6,7 @@ import { ApiError, id, reply, run, page, list, write, maskMobile } from './core.
 import { requireAction } from '../auth/rbac.js';
 import { chat, llmInfo } from '../agent/llm.js';
 import { reviewRefund, listRefundRequests } from './refundReview.js';
+import { matchPhone } from '../lib/fieldCrypto.js';
 
 /**
  * 平台端接口 —— 支撑平台方 Web 原型 9 页面的真实数据
@@ -263,7 +264,11 @@ platform.get('/platform/users', requireAction('system:user', 'query'), run(async
   });
   const conds = ['1=1'];
   const params: unknown[] = [];
-  if (p.keyword) { conds.push('(u.nickname LIKE ? OR u.username LIKE ? OR u.phone LIKE ?)'); params.push(`%${p.keyword}%`, `%${p.keyword}%`, `%${p.keyword}%`); }
+  if (p.keyword) {
+    const lookup = matchPhone('u.phone', p.keyword, true);
+    conds.push(`(u.nickname LIKE ? OR u.username LIKE ? OR ${lookup.sql})`);
+    params.push(`%${p.keyword}%`, `%${p.keyword}%`, ...lookup.params);
+  }
   if (p.user_type) { conds.push('u.role = ?'); params.push(p.user_type); }
   if (p.status) { conds.push('u.status = ?'); params.push(p.status); }
   if (p.agency_id) { conds.push('u.agency_id = ?'); params.push(p.agency_id); }
@@ -325,7 +330,11 @@ platform.get('/platform/orders', requireAction('analytics:platform', 'query'), r
   });
   const conds = ['1=1'];
   const params: unknown[] = [];
-  if (p.keyword) { conds.push('(o.order_no LIKE ? OR o.contact_phone LIKE ?)'); params.push(`%${p.keyword}%`, `%${p.keyword}%`); }
+  if (p.keyword) {
+    const lookup = matchPhone('o.contact_phone', p.keyword, true);
+    conds.push(`(o.order_no LIKE ? OR ${lookup.sql})`);
+    params.push(`%${p.keyword}%`, ...lookup.params);
+  }
   if (p.status) { conds.push('o.status = ?'); params.push(p.status); }
   if (p.agency_id) { conds.push('p.agency_id = ?'); params.push(p.agency_id); }
   const where = ` WHERE ${conds.join(' AND ')}`;

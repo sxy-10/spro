@@ -3,7 +3,7 @@ import { Strategy as JwtStrategy, ExtractJwt, StrategyOptions } from 'passport-j
 import { Request, Response, NextFunction } from 'express';
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
-import { secret, ApiError } from '../api/core.js';
+import { secret, ApiError, maskMobile } from '../api/core.js';
 import { bearerToken, readCachedUser, writeCachedUser } from './sessionCache.js';
 
 /**
@@ -110,7 +110,7 @@ passport.use(
 
       const authenticatedUser: AuthenticatedUserPayload = {
         id: String(rawUser.id),
-        phone: rawUser.phone,
+        phone: maskMobile(rawUser.phone) ?? '',
         role: rawUser.role,
         agency_id: rawUser.agency_id,
         roles: assignedRoleCodes,

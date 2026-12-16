@@ -5,7 +5,9 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.example.adminweb.security.DecryptField;
 import lombok.Data;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 
@@ -35,6 +37,8 @@ public class SysUser {
 
     private String nickname;
 
+    @DecryptField
+    @ToString.Exclude
     private String phone;
 
     @TableField("avatar_url")

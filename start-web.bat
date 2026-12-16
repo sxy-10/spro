@@ -22,6 +22,7 @@ REM Use the relative path (repo path may contain non-ASCII chars; findstr
 REM inside for /f breaks on %~dp0 with Chinese characters). We already cd'd here.
 if exist "backend\.env" (
   for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"INTERNAL_API_SECRET=" backend\.env`) do set "%%a=%%b"
+  if not defined FIELD_ENCRYPTION_KEY for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"FIELD_ENCRYPTION_KEY=" backend\.env`) do set "%%a=%%b"
 )
 if not defined INTERNAL_API_SECRET (
   echo [WARN] INTERNAL_API_SECRET not found in backend\.env.

@@ -24,7 +24,7 @@ if [[ "${E2E_MODE:-auto}" == "mock" ]]; then
   echo "[2/6] mock mode: skip Node/Java"
 else
   echo "[2/6] start Node :3001"
-  (cd "$ROOT/backend" && REDIS_DISABLED=1 node dist/server.js >"$RUNTIME/node.log" 2>&1) & PIDS+=("$!")
+  (cd "$ROOT/backend" && REDIS_DISABLED=0 REDIS_KEY_PREFIX="spro:e2e:$$:$RANDOM:" node dist/server.js >"$RUNTIME/node.log" 2>&1) & PIDS+=("$!")
   echo "[3/6] start Java :8080"
   (cd "$ROOT/java-web" && java -jar target/admin-web-0.1.0-SNAPSHOT.jar >"$RUNTIME/java.log" 2>&1) & PIDS+=("$!")
 fi
@@ -44,6 +44,7 @@ wait_url() {
 }
 if [[ "${E2E_MODE:-auto}" != "mock" ]]; then
   wait_url http://127.0.0.1:3001/v1/health
+  wait_url http://127.0.0.1:3001/v1/auth/captcha
   wait_url http://127.0.0.1:8080/api/ping
 fi
 wait_url http://127.0.0.1:5173/

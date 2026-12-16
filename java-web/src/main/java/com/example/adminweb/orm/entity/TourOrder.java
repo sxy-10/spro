@@ -4,7 +4,9 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.example.adminweb.security.DecryptField;
 import lombok.Data;
+import lombok.ToString;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -54,6 +56,8 @@ public class TourOrder {
     private String contactName;
 
     @TableField("contact_phone")
+    @DecryptField
+    @ToString.Exclude
     private String contactPhone;
 
     @TableField("created_at")

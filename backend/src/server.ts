@@ -12,12 +12,16 @@ import { attachWs } from './im/wsServer.js';
 import { startPresenceJanitor } from './im/presence.js';
 import { logEvent } from './im/protocol.js';
 import { warmCache } from './db/warmup.js';
+import { fieldKey } from './lib/fieldCrypto.js';
 // S3 / rlzn：ES 全文搜索客户端与同步 worker
 import { createEsClientFromEnv, EsClientError } from './search/esClient.js';
 import { SearchSyncService } from './search/syncService.js';
 import { configureSearchRouter } from './api/searchRouter.js';
 import { buildIndexDefinition, SEARCH_INDEX, BIGDATA_INDEX, buildBigdataIndexDefinition } from './search/indexDefinition.js';
 secret();
+if (!fieldKey() && process.env.NODE_ENV === 'production') {
+  throw new Error('生产环境需要配置 FIELD_ENCRYPTION_KEY');
+}
 
 /* ------------------------------------------------------------------ *
  * S3 / T3：ES 客户端与同步 worker 初始化

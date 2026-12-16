@@ -46,6 +46,10 @@ public interface TourOrderMapper extends BaseMapper<TourOrder> {
             """)
     BigDecimal sumPaidAmount();
 
+    /** 运营查询只读取该订单的联系方式。 */
+    @Select("SELECT id, contact_phone FROM tour_order WHERE id = #{id}")
+    TourOrder selectContact(@Param("id") long id);
+
     /** 最近订单，带产品标题（逻辑外键 product_id → travel_product.id） */
     @Select("""
             SELECT o.id, o.order_no, o.status, o.total_amount, o.order_source, o.created_at,

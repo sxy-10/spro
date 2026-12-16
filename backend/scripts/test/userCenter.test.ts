@@ -18,10 +18,10 @@ test('S2 用户中心 API 在独立数据库持久化并校验权限', async (t)
   const base=`http://127.0.0.1:${address.port}`;
   const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 
-  async function request<T>(path:string,{method='GET',body,token,status=200}:{
-    method?:string;body?:unknown;token?:string;status?:number|number[]
+  async function request<T>(path:string,{method='GET',body,token,status=200,extraHeaders}:{
+    method?:string;body?:unknown;token?:string;status?:number|number[];extraHeaders?:Record<string,string>
   }={}) {
-    const headers:Record<string,string>={};
+    const headers:Record<string,string>={...extraHeaders};
     const json=body===undefined ? undefined : JSON.stringify(body);
     if (token) headers.Authorization=`Bearer ${token}`;
     if (method!=='GET') {
@@ -47,6 +47,53 @@ test('S2 用户中心 API 在独立数据库持久化并校验权限', async (t)
   let {token}=await login();
   const [[product]]=await pool.query<RowDataPacket[]>("SELECT CAST(id AS CHAR) AS id FROM travel_product WHERE status='ON_SALE' LIMIT 1");
   assert(product);
+
+  await t.test('Redis 图形验证码只消费一次，手机号仍可用于统一登录',async()=>{
+    const challenge=await request<{captcha_id:string;dev_code:string}>('/auth/captcha');
+    const body={account:credentials.mobile,password:credentials.password,captcha_code:challenge.dev_code};
+    const options={body,method:'POST',extraHeaders:{'X-Captcha-Id':challenge.captcha_id}};
+    await request('/auth/login/account',options);
+    await request('/auth/login/account',{...options,status:400});
+  });
+
+  await t.test('Redis 短信验证码只消费一次',async()=>{
+    const {saveChallenge,consumeChallenge}=await import('../../src/auth/challengeStore.js');
+    const loginId=`${credentials.mobile}:login`;
+    await saveChallenge('sms',loginId,'432178');
+    assert.equal(await consumeChallenge('sms',`${credentials.mobile}:reset`,'432178'),false);
+    const consumed=await Promise.all([
+      consumeChallenge('sms',loginId,'432178'),consumeChallenge('sms',loginId,'432178')
+    ]);
+    assert.equal(consumed.filter(Boolean).length,1);
+  });
+
+  await t.test('线路空结果短期缓存与同键并发合并',async()=>{
+    const {readCatalog,invalidateCatalog,staggeredTtl}=await import('../../src/db/catalogCache.js');
+    const key=`test:catalog:${randomUUID()}`;
+    let reads=0;
+    const loader=async()=>{reads++;return null;};
+    try {
+      assert.deepEqual(await Promise.all([readCatalog(key,loader,60),readCatalog(key,loader,60)]),[null,null]);
+      assert.equal(await readCatalog(key,loader,60),null);
+      assert.equal(reads,1);
+      await invalidateCatalog(key);
+      await readCatalog(key,loader,60);
+      assert.equal(reads,2);
+      assert(staggeredTtl(60) >= 60 && staggeredTtl(60) <= 72);
+    } finally {
+      await invalidateCatalog(key);
+    }
+  });
+
+  if (process.env.FIELD_ENCRYPTION_KEY) {
+    await t.test('账号手机号加密存储，用户本人仍可读取自己的手机号',async()=>{
+      const [[row]]=await pool.query<RowDataPacket[]>('SELECT phone,phone_lookup,username FROM sys_user WHERE id=?',[owner.user_id]);
+      assert.match(row.phone,/^enc:v1:/);
+      assert.match(row.phone_lookup,/^[a-f0-9]{64}$/);
+      assert.notEqual(row.username,credentials.mobile);
+      assert.equal((await request<{phone:string}>('/users/me',{token})).phone,credentials.mobile);
+    });
+  }
 
   await t.test('高德地点可收藏和订阅，重复操作共用一个地点',async()=>{
     const body={
@@ -115,6 +162,25 @@ test('S2 用户中心 API 在独立数据库持久化并校验权限', async (t)
     assert.equal((await count()).unread_count,1);
     await request('/notifications/read-all',{token,method:'POST',body:{}});
     assert.equal((await count()).unread_count,0);
+  });
+
+  await t.test('下单后联系人手机号以密文存储并脱敏展示',async()=>{
+    const travelDate=new Date(Date.now()+14*86_400_000).toISOString().slice(0,10);
+    await pool.query(
+      'INSERT INTO route_stock (route_id,travel_date,total_seats) VALUES (?,?,20) ON DUPLICATE KEY UPDATE total_seats=total_seats+20',
+      [product.id,travelDate]
+    );
+    const order=await request<{order_id:string|number}>('/orders',{
+      token,method:'POST',status:201,
+      body:{route_id:product.id,travel_date:travelDate,people_count:1,contact_mobile:credentials.mobile}
+    });
+    if (process.env.FIELD_ENCRYPTION_KEY) {
+      const [[stored]]=await pool.query<RowDataPacket[]>('SELECT contact_phone,contact_phone_lookup FROM tour_order WHERE id=?',[order.order_id]);
+      assert.match(stored.contact_phone,/^enc:v1:/);
+      assert.match(stored.contact_phone_lookup,/^[a-f0-9]{64}$/);
+      const detail=await request<{contact_mobile:string}>(`/orders/${order.order_id}`,{token});
+      assert.equal(detail.contact_mobile,`${credentials.mobile.slice(0,3)}****${credentials.mobile.slice(-4)}`);
+    }
   });
 
   await t.test('未完成订单拒评，完成后只允许保存一次并聚合',async()=>{
@@ -193,6 +259,7 @@ test('S2 用户中心 API 在独立数据库持久化并校验权限', async (t)
     // Exercise a signed-in staff account in the disposable database.
     await pool.query(`UPDATE sys_user_role SET role_id=(SELECT id FROM sys_role WHERE code='AGENCY_ADMIN')
       WHERE user_id=?`,[owner.user_id]);
+    await pool.query('UPDATE sys_user SET agency_id=(SELECT MIN(id) FROM travel_agency) WHERE id=?',[owner.user_id]);
     const {invalidatePolicyCache}=await import('../../src/auth/casbin.js');
     invalidatePolicyCache('test:personal-plans');
     ({token}=await login());
@@ -210,5 +277,24 @@ test('S2 用户中心 API 在独立数据库持久化并校验权限', async (t)
     assert.deepEqual((await request<{list:unknown[]}>('/users/me/plans',{token:other.token})).list,[]);
     await request(path,{token:other.token,status:404});
     await request(`${path}/export`,{token:other.token,method:'POST',body:{format:'PRINT'},status:404});
+
+    if (process.env.FIELD_ENCRYPTION_KEY) {
+      const legacyPhone=`197${String(randomInt(100_000_000)).padStart(8,'0')}`;
+      await pool.query('INSERT INTO sys_user(username,phone,password_hash) VALUES(?,?,?)',
+        [`legacy_${randomUUID()}`,legacyPhone,'test-fixture']);
+      await request('/admin/members',{
+        token,method:'POST',status:409,
+        body:{username:'mixed_data_check',nickname:'迁移验收',password:credentials.password,phone:legacyPhone}
+      });
+      const phone=`196${String(randomInt(100_000_000)).padStart(8,'0')}`;
+      const created=await request<{username:string;user_id:string}>('/admin/members',{
+        token,method:'POST',status:201,
+        body:{username:phone,nickname:'迁移验收',password:credentials.password,phone}
+      });
+      const [[stored]]=await pool.query<RowDataPacket[]>('SELECT username,phone FROM sys_user WHERE id=?',[created.user_id]);
+      assert.equal(created.username,stored.username);
+      assert.notEqual(created.username,phone);
+      assert.match(stored.phone,/^enc:v1:/);
+    }
   });
 });

@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { RowDataPacket, ResultSetHeader, PoolConnection } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
-import { ApiError, id, mobile, reply, run, page, list, write } from './core.js';
+import { ApiError, id, maskMobile, mobile, reply, run, page, list, write } from './core.js';
+import { accountPhoneFields, matchPhone, readPhone } from '../lib/fieldCrypto.js';
 import { matchPermission, requireAction } from '../auth/rbac.js';
 import { invalidatePolicyCache } from '../auth/casbin.js';
 import { dropUserSessions } from '../auth/sessionCache.js';
@@ -202,7 +203,7 @@ rbac.get('/users/me', run(async (_req, res) => {
       ORDER BY r.id`,
     [userId]
   );
-  reply(res, { ...rows[0], roles: roleRows });
+  reply(res, { ...rows[0], phone: readPhone(rows[0].phone), roles: roleRows });
 }));
 
 /** GET /users/me/permissions —— 前端动态路由与按钮级控制的数据源 */
@@ -510,7 +511,7 @@ rbac.get('/admin/users', requireAction('system:user', 'query'), run(async (req, 
     }
   }
   reply(res, {
-    list: result.list.map((row: any) => ({ ...row, roles: rolesByUser.get(String(row.user_id)) ?? [] })),
+    list: result.list.map((row: any) => ({ ...row, phone: maskMobile(row.phone), roles: rolesByUser.get(String(row.user_id)) ?? [] })),
     total: result.total,
     has_more: result.has_more
   });
@@ -541,7 +542,8 @@ rbac.post('/admin/users', requireAction('system:user', 'add'), run(async (req, r
   const body = adminUserCreate.parse(req.body);
   const passwordHash = await hashPassword(body.password);
   await write(req, res, async (conn) => {
-    const [dup] = await conn.query<RowDataPacket[]>('SELECT id FROM sys_user WHERE phone = ?', [body.mobile]);
+    const lookup = matchPhone('phone', body.mobile);
+    const [dup] = await conn.query<RowDataPacket[]>(`SELECT id FROM sys_user WHERE ${lookup.sql}`, lookup.params);
     if (dup.length) throw new ApiError(409, 20015, '手机号已被注册');
     const roleIds = await assertRolesAssignable(conn, body.role_ids);
     // sys_user 有 CHECK：role='ADMIN' 必须带 agency_id。平台超管在页面上建号时没有机构字段，
@@ -554,11 +556,10 @@ rbac.post('/admin/users', requireAction('system:user', 'add'), run(async (req, r
       agencyId = platform.length ? Number(platform[0].id) : null;
     }
     if (agencyId === null) throw new ApiError(400, 10001, '缺少机构信息：后台账号必须归属某个旅行社');
-    const [result] = await conn.query<ResultSetHeader>(
-      `INSERT INTO sys_user (username, phone, password_hash, nickname, role, agency_id, status)
-       VALUES (?,?,?,?,'ADMIN',?,'ACTIVE')`,
-      [body.mobile, body.mobile, passwordHash, body.nickname ?? null, agencyId]
-    );
+    const [result] = await conn.query<ResultSetHeader>('INSERT INTO sys_user SET ?', {
+      ...accountPhoneFields(body.mobile, body.mobile), password_hash: passwordHash,
+      nickname: body.nickname ?? null, role: 'ADMIN', agency_id: agencyId, status: 'ACTIVE'
+    });
     const newUserId = result.insertId;
     await conn.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ?', [roleIds.map((roleId) => [newUserId, roleId])]);
     return { data: { user_id: String(newUserId), role_ids: roleIds.map(String) }, status: 201 };
