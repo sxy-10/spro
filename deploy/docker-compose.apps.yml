@@ -74,6 +74,10 @@ services:
       REDIS_PASSWORD: ""
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?Set INTERNAL_API_SECRET before starting compose}
       INTERNAL_ALLOWED_IPS: ${INTERNAL_ALLOWED_IPS:-127.0.0.1,::1}
+      # 棒3：独立日志配置 logback-spring.xml 把 JSON 日志写到这里，挂载到宿主供 Logstash 采集
+      LOG_DIR: /var/log/spro/java
+    volumes:
+      - ../java-web/logs:/var/log/spro/java
     depends_on:
       node-api:
         condition: service_started

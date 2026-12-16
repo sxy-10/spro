@@ -1,0 +1,26 @@
+# 棒3 · Canal 实例配置模板（destination = travel_agent_db）
+# 容器启动时由 deploy/canal/entrypoint.sh 把 ${DB_PASSWORD} 替换成环境变量后
+# 写入 /home/admin/canal-server/conf/travel_agent_db/instance.properties，
+# 明文口令不会进仓库。
+canal.instance.gtidon=false
+canal.instance.rds.accesskey=
+canal.instance.rds.secretkey=
+canal.instance.rds.instanceId=
+canal.instance.master.address=mysql:3306
+canal.instance.master.journal.name=
+canal.instance.master.position=
+canal.instance.master.timestamp=
+canal.instance.master.gtid=
+canal.instance.multi.stream.on=false
+# 不启用 Canal 的 TSDB（避免额外 H2 文件）；位点交给 MySQL binlog 文件名/偏移
+canal.instance.tsdb.enable=false
+canal.instance.dbUsername=root
+canal.instance.dbPassword=${DB_PASSWORD}
+canal.instance.connectionCharset = UTF-8
+canal.instance.enableDruid=false
+# 白名单：只订阅业务库 travel_agent_db 的全部表
+canal.instance.filter.regex=travel_agent_db\\..*
+# 黑名单：排除迁移版本记录表与压测临时表
+canal.instance.filter.black.regex=travel_agent_db\\.(schema_migrations|flink_.*)
+canal.mq.topic=travel_agent_db
+canal.mq.partition=0

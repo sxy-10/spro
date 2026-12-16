@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  棒3 · 日志框架独立配置（脱离 application.yml 的 logging.* 零散配置）
+
+  三路输出：
+    1. CONSOLE      控制台彩色/纯文本，本地开发看
+    2. JSON_FILE    logs/java-bff.json.log  单行 JSON（LogstashEncoder），供 Logstash/Filebeat 采集进 ELK
+    3. ERROR_FILE   logs/java-bff-error.log 只收 ERROR 及以上，排障直接看这个文件
+    4. AOP_AUDIT    logs/aop-audit.json.log 只收 AOP 切面审计日志（logger 名固定为 AOP_AUDIT）
+
+  字段约定（与 Node 侧 pino JSON 日志对齐）：
+    @timestamp / level / logger / thread / message / traceId / service / stack_trace
+    traceId 来自 TraceIdFilter 写入的 MDC，可按一次请求把 Java 与 Node 的日志串起来。
+
+  滚动策略：按天 + 20MB 切分，gzip 压缩，保留 14 天，总容量上限 1GB。
+  日志目录：app.log.dir（默认 logs/，容器里通过环境变量 LOG_DIR=/var/log/spro/java 指定）。
+-->
+<configuration scan="false">
+  <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="admin-web"/>
+  <springProperty scope="context" name="LOG_PATH" source="app.log.dir" defaultValue="logs"/>
+
+  <!-- ===== 1. 控制台 ===== -->
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-}] %logger{40} - %msg%n</pattern>
+      <charset>UTF-8</charset>
+    </encoder>
+  </appender>
+
+  <!-- ===== 2. JSON 全量日志（ELK 主数据源） ===== -->
+  <appender name="JSON_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${LOG_PATH}/java-bff.json.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_PATH}/archive/java-bff.json.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+      <maxFileSize>20MB</maxFileSize>
+      <maxHistory>14</maxHistory>
+      <totalSizeCap>1GB</totalSizeCap>
+    </rollingPolicy>
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <includeMdc>true</includeMdc>
+      <includeContext>false</includeContext>
+      <timeZone>UTC</timeZone>
+      <customFields>{"service":"java-bff","app":"${APP_NAME}"}</customFields>
+      <fieldNames>
+        <timestamp>@timestamp</timestamp>
+        <version>[ignore]</version>
+        <levelValue>[ignore]</levelValue>
+      </fieldNames>
+      <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
+        <maxDepthPerThrowable>30</maxDepthPerThrowable>
+        <rootCauseFirst>true</rootCauseFirst>
+      </throwableConverter>
+    </encoder>
+  </appender>
+
+  <!-- ===== 3. 错误日志（只收 ERROR） ===== -->
+  <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${LOG_PATH}/java-bff-error.log</file>
+    <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+      <level>ERROR</level>
+    </filter>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_PATH}/archive/java-bff-error.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+      <maxFileSize>20MB</maxFileSize>
+      <maxHistory>30</maxHistory>
+      <totalSizeCap>500MB</totalSizeCap>
+    </rollingPolicy>
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <includeMdc>true</includeMdc>
+      <includeContext>false</includeContext>
+      <timeZone>UTC</timeZone>
+      <customFields>{"service":"java-bff","app":"${APP_NAME}","log_type":"error"}</customFields>
+    </encoder>
+  </appender>
+
+  <!-- ===== 4. AOP 审计日志（独立文件，便于答辩展示切面产出） ===== -->
+  <appender name="AOP_AUDIT_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${LOG_PATH}/aop-audit.json.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_PATH}/archive/aop-audit.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+      <maxFileSize>20MB</maxFileSize>
+      <maxHistory>30</maxHistory>
+      <totalSizeCap>500MB</totalSizeCap>
+    </rollingPolicy>
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <includeMdc>true</includeMdc>
+      <includeContext>false</includeContext>
+      <timeZone>UTC</timeZone>
+      <customFields>{"service":"java-bff","app":"${APP_NAME}","log_type":"aop_audit"}</customFields>
+    </encoder>
+  </appender>
+
+  <!-- AOP 切面审计日志使用固定 logger 名 AOP_AUDIT，additivity=true：同时保留在全量 JSON 日志里 -->
+  <logger name="AOP_AUDIT" level="INFO" additivity="true">
+    <appender-ref ref="AOP_AUDIT_FILE"/>
+  </logger>
+
+  <logger name="com.example.adminweb" level="${LOG_LEVEL_APP:-INFO}"/>
+  <logger name="org.springframework.security" level="WARN"/>
+  <logger name="com.baomidou.mybatisplus" level="WARN"/>
+
+  <root level="${LOG_LEVEL_ROOT:-INFO}">
+    <appender-ref ref="CONSOLE"/>
+    <appender-ref ref="JSON_FILE"/>
+    <appender-ref ref="ERROR_FILE"/>
+  </root>
+</configuration>

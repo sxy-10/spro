@@ -1,6 +1,7 @@
 package com.example.adminweb.orm.web;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.example.adminweb.aspect.RequirePermission;
 import com.example.adminweb.orm.dto.ActorCount;
 import com.example.adminweb.orm.dto.DailyCount;
 import com.example.adminweb.orm.dto.ProductRank;
@@ -26,6 +27,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/orm")
 @RequiredArgsConstructor
+@RequirePermission("analytics:platform:query")
 public class OrmQueryController {
 
     private final OpsQueryService opsQueryService;

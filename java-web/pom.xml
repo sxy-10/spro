@@ -71,6 +71,26 @@
       <artifactId>spring-session-data-redis</artifactId>
     </dependency>
 
+    <!-- 棒3：AOP 切面（操作日志 + 声明式权限校验） -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-aop</artifactId>
+    </dependency>
+    <!-- 棒3：配置敏感信息加密。yml 中的密码/密钥以 ENC(...) 形式保存，
+         启动时由 Jasypt 用环境变量 JASYPT_ENCRYPTOR_PASSWORD 解密 -->
+    <dependency>
+      <groupId>com.github.ulisesbocchio</groupId>
+      <artifactId>jasypt-spring-boot-starter</artifactId>
+      <version>3.0.5</version>
+    </dependency>
+    <!-- 棒3：logback-spring.xml 里用 LogstashEncoder 输出单行 JSON 日志，
+         直接被 Filebeat/Logstash 收进 ELK -->
+    <dependency>
+      <groupId>net.logstash.logback</groupId>
+      <artifactId>logstash-logback-encoder</artifactId>
+      <version>8.0</version>
+    </dependency>
+
     <!-- 棒2：持久层改造。BFF 原本只做转发、不碰库；这里引入 MyBatis-Plus 建立
          直连 MySQL 的 ORM 层，承接统计/台账/审计检索这类读多写少的查询，
          避免为一条聚合 SQL 再从 Node 绕一圈。 -->

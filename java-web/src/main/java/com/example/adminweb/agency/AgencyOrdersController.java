@@ -1,6 +1,7 @@
 package com.example.adminweb.agency;
 
 import com.example.adminweb.api.NodeApiClient;
+import com.example.adminweb.aspect.RequirePermission;
 import com.example.adminweb.web.ApiResult;
 import com.example.adminweb.web.Sessions;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,6 +29,7 @@ public class AgencyOrdersController {
     }
 
     @GetMapping("/api/agency/orders")
+    @RequirePermission("order:manage:query")
     public ApiResult<JsonNode> list(@RequestParam(defaultValue = "1") int page,
                                     @RequestParam(defaultValue = "20") int size,
                                     @RequestParam(defaultValue = "-created_at") String sort,
@@ -44,6 +46,7 @@ public class AgencyOrdersController {
     }
 
     @GetMapping("/api/agency/orders/{id}")
+    @RequirePermission("order:manage:query")
     public ApiResult<JsonNode> detail(@PathVariable String id, HttpServletRequest request) {
         return ApiResult.ok(node.get("/v1/admin/orders/" + id, Sessions.requireToken(request)));
     }

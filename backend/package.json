@@ -15,6 +15,9 @@
     "e2e:rbac": "tsx src/api/rbacRouter.e2e.ts",
     "db:check": "tsx src/db/preflight.ts",
     "mq:replay": "tsx scripts/mq-replay.ts",
+    "binlog:recover": "tsx scripts/binlog-recover.ts",
+    "binlog:subscribe": "tsx scripts/binlog-subscribe.ts",
+    "test:binlog": "tsx --test --test-force-exit src/binlog/binlog.test.ts",
     "test:integration": "node --test scripts/test/integration.mjs"
   },
   "dependencies": {

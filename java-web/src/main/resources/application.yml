@@ -46,7 +46,8 @@ spring:
   datasource:
     url: jdbc:mysql://${TAS_DB_HOST:127.0.0.1}:${TAS_DB_PORT:3306}/${TAS_DB_NAME:travel_agent_db}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: ${TAS_DB_USER:root}
-    password: ${TAS_DB_PASSWORD:root123}
+    # 棒3：数据源口令以 ENC(...) 密文存放，杜绝明文配置（明文由 SecretTool 加密生成）
+    password: ${TAS_DB_PASSWORD:ENC(Ibrj24p75DONQuqbQeA7gaSs4wRAyKWM2dvvaqA40Nsn2OzoiTO0qbzOyazaCsUN)}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       maximum-pool-size: 8
@@ -62,6 +63,10 @@ spring:
       timeout: 2s
 
 app:
+  # 棒3：日志框架独立配置在 logback-spring.xml，这里只负责告诉日志系统「写到哪个目录」。
+  # 默认 java-web/logs；容器里设环境变量 LOG_DIR=/var/log/spro/java 由 Logstash 挂载采集。
+  log:
+    dir: ${LOG_DIR:logs}
   node:
     # Node 业务 API（唯一写库方）。部署到容器时用环境变量指到服务名。
     base-url: ${NODE_BASE_URL:http://127.0.0.1:3001}
@@ -77,7 +82,8 @@ app:
   #      否则 Node 侧直接空 404（表现为定时任务全部失败、大屏预聚合读不到）。
   internal:
     base-url: ${NODE_BASE_URL:http://127.0.0.1:3001}
-    secret: ${INTERNAL_API_SECRET:}
+    # 棒3：默认值已改为 ENC(...) 密文（明文不出现在 yml；由 SecretTool 生成）
+    secret: ${INTERNAL_API_SECRET:ENC(TXPzyRmu0pNUghIlswXx5QutZeoVaUDG3TAtWxqXwZdRs0OXhvQAxxm3f5WuRZWjeQ4LYG01GWsf0IXwX61A92WeyqnbbPOKc/QvBZK5TeQTixnk4Vffda/SqDrA3uJ8R/uKFPwa9IwFPIU3njSI0g==)}
     # 关掉自动调度（验收"停预聚合看大屏停更"、纯压测时用），不影响手动触发接口
     timers-enabled: ${INTERNAL_TIMERS_ENABLED:true}
     # 演示用故障注入：填任务名即让该任务每轮必失败，验证"单任务失败不影响其他三个"
@@ -122,7 +128,21 @@ mybatis-plus:
     db-config:
       id-type: auto
 
-logging:
-  level:
-    com.example.adminweb: INFO
-    org.springframework.security: INFO
+# 棒3：日志级别/输出格式/文件滚动全部收敛到 logback-spring.xml（独立配置），
+# 这里不再散落 logging.* 配置。如需临时调级别：设环境变量 LOG_LEVEL_APP=DEBUG。
+
+# 棒3：配置敏感信息加密（Jasypt）。
+#   - yml 中所有 ENC(...) 形式的密文，启动时由 Jasypt 用此口令解密；
+#   - 算法 PBEWITHHMACSHA512ANDAES_256 + 随机 IV，同一明文每次加密结果不同；
+#   - 口令优先取环境变量 JASYPT_ENCRYPTOR_PASSWORD，未设置时回落到开发默认值（仅课程演示），
+#     生产/答辩机请显式注入环境变量覆盖；
+#   - 加解密工具见 com.example.adminweb.config.SecretTool（npx 无关，纯 Java main）。
+jasypt:
+  encryptor:
+    password: ${JASYPT_ENCRYPTOR_PASSWORD:spro-dev-jasypt-key-2026}
+    algorithm: PBEWITHHMACSHA512ANDAES_256
+    iv-generator-classname: org.jasypt.iv.RandomIvGenerator
+    salt-generator-classname: org.jasypt.salt.RandomSaltGenerator
+    property:
+      prefix: ENC(
+      suffix: )

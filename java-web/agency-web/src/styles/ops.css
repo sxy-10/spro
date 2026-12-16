@@ -792,6 +792,76 @@
   color: var(--ops-bs-text-tertiary);
 }
 
+.bs-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+/* ---------- 棒3：大屏动画重播按钮 + 入场动画 ---------- */
+
+.bs-replay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+.bs-replay-btn:hover {
+  background: rgba(56, 189, 248, 0.3);
+  border-color: rgba(125, 211, 252, 0.8);
+}
+
+.bs-replay-btn:active {
+  transform: scale(0.96);
+}
+
+.bs-replay-icon {
+  display: inline-block;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.bs-replay-icon.spin {
+  animation: bs-replay-spin 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes bs-replay-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+/* 指标卡入场：上浮 + 轻微缩放，按 --bs-i 错峰 65ms 依次出现 */
+.bs-card-anim {
+  animation: bs-card-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--bs-i, 0) * 65ms);
+}
+
+@keyframes bs-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .bs-conn {
   display: flex;
   align-items: center;
@@ -946,6 +1016,28 @@
   border-radius: 3px 3px 0 0;
   background: linear-gradient(180deg, var(--ops-bs-accent), rgba(56, 189, 248, 0.3));
   transition: height 0.35s ease;
+  transform-origin: bottom;
+  /* 棒3：柱子从轨道底部生长出来，animationDelay 由组件按桶序号内联给出 */
+  animation: bs-bar-grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes bs-bar-grow {
+  from {
+    transform: scaleY(0);
+    opacity: 0.35;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-card-anim,
+  .bs-bar,
+  .bs-replay-icon.spin {
+    animation: none !important;
+  }
 }
 
 /* 本小时（最后一桶）用暖色，和大屏其它实时指标的红黄系对齐 */
