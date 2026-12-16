@@ -23,5 +23,11 @@ export default defineConfig({
     outDir: '../target/classes/static',
     emptyOutDir: true,
     sourcemap: false,
+    // 本机 Windows：esbuild 在 transform 超过 1MB 的 chunk 时会先写临时文件再删除，
+    // vite:esbuild-transpile 的 renderChunk 报 "remove ...esbuild-<hash>: Access is denied"
+    // （临时文件被 Defender 一类短暂占用）。target=esnext + minify=terser 时
+    // resolveEsbuildTranspileOptions 返回 null（跳过 esbuild），压缩交给纯 JS 的 terser（不调 esbuild.exe）。
+    target: 'esnext',
+    minify: 'terser',
   },
 })

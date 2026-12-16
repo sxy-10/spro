@@ -6,6 +6,7 @@ import { ApiError, id, reply, run, page, list, write, maskMobile } from './core.
 import { requireAction } from '../auth/rbac.js';
 import { chat, llmInfo } from '../agent/llm.js';
 import { reviewRefund, listRefundRequests } from './refundReview.js';
+import { matchPhone } from '../lib/fieldCrypto.js';
 
 /**
  * 平台端接口 —— 支撑平台方 Web 原型 9 页面的真实数据
@@ -263,7 +264,11 @@ platform.get('/platform/users', requireAction('system:user', 'query'), run(async
   });
   const conds = ['1=1'];
   const params: unknown[] = [];
-  if (p.keyword) { conds.push('(u.nickname LIKE ? OR u.username LIKE ? OR u.phone LIKE ?)'); params.push(`%${p.keyword}%`, `%${p.keyword}%`, `%${p.keyword}%`); }
+  if (p.keyword) {
+    const lookup = matchPhone('u.phone', p.keyword, true);
+    conds.push(`(u.nickname LIKE ? OR u.username LIKE ? OR ${lookup.sql})`);
+    params.push(`%${p.keyword}%`, `%${p.keyword}%`, ...lookup.params);
+  }
   if (p.user_type) { conds.push('u.role = ?'); params.push(p.user_type); }
   if (p.status) { conds.push('u.status = ?'); params.push(p.status); }
   if (p.agency_id) { conds.push('u.agency_id = ?'); params.push(p.agency_id); }
@@ -325,7 +330,11 @@ platform.get('/platform/orders', requireAction('analytics:platform', 'query'), r
   });
   const conds = ['1=1'];
   const params: unknown[] = [];
-  if (p.keyword) { conds.push('(o.order_no LIKE ? OR o.contact_phone LIKE ?)'); params.push(`%${p.keyword}%`, `%${p.keyword}%`); }
+  if (p.keyword) {
+    const lookup = matchPhone('o.contact_phone', p.keyword, true);
+    conds.push(`(o.order_no LIKE ? OR ${lookup.sql})`);
+    params.push(`%${p.keyword}%`, ...lookup.params);
+  }
   if (p.status) { conds.push('o.status = ?'); params.push(p.status); }
   if (p.agency_id) { conds.push('p.agency_id = ?'); params.push(p.agency_id); }
   const where = ` WHERE ${conds.join(' AND ')}`;
@@ -460,9 +469,17 @@ platform.get('/platform/finance/daily', requireAction('finance:platform', 'query
 // ---------------------------------------------------------------------------
 
 platform.get('/platform/system-meta', requireAction('system:agency', 'query'), run(async (_req, res) => {
+  // 字段对齐 sys_audit_log 的真实列（actor_id / resource_type / resource_id / request_*），
+  // 前端沿用 operator_name / object_type / object_no / detail 这组展示名，故在 SQL 里做别名，
+  // 避免页面拿到 undefined 或整页 500。
   const [logs] = await pool.query<RowDataPacket[]>(
-    `SELECT operator_name, action, object_type, object_no, detail, trace_id, created_at
-       FROM sys_audit_log ORDER BY created_at DESC LIMIT 50`);
+    `SELECT u.nickname AS operator_name, a.action,
+            a.resource_type AS object_type, a.resource_id AS object_no,
+            COALESCE(NULLIF(CONCAT_WS(' ', a.request_method, a.request_path), ''), a.result) AS detail,
+            a.trace_id, a.created_at
+       FROM sys_audit_log a
+       LEFT JOIN sys_user u ON u.id = a.actor_id
+      ORDER BY a.created_at DESC LIMIT 50`);
   const [dicts] = await pool.query<RowDataPacket[]>(
     `SELECT dict_type, dict_key, dict_value, sort FROM sys_dict ORDER BY dict_type, sort`);
   reply(res, { audit_logs: logs, dicts });

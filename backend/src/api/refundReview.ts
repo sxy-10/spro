@@ -21,21 +21,54 @@ import { notifyUserQuietly } from './notifications.js';
  *   - reject：只回退状态，不动 payment_record（钱本来就没退）。
  */
 
+/**
+ * 写审计日志（sys_audit_log 真实列：actor_id / action / resource_type / resource_id /
+ * request_method / request_path / before_data / after_data / trace_id / result）。
+ *
+ * 历史坑：这里原先按 operator_id / operator_name / object_type / object_no / detail 写，
+ * 这几个列在 sys_audit_log 里根本不存在 → 每条 INSERT 都抛错，又被 catch 吞掉，
+ * 于是「退款审批」在审计表里一条记录都没有（2026-12-13 核对确认）。审计失败仍不阻断业务，
+ * 但失败必须能看见：打一条 warn，不再静默。
+ */
 const audit = async (
-  conn: PoolConnection | ReturnType<typeof Object>,
-  operatorId: number | null,
-  operatorName: string,
-  action: string,
-  objectNo: string,
-  detail: string
+  conn: PoolConnection,
+  input: {
+    actorId: number | null;
+    action: string;
+    orderNo: string;
+    requestPath: string;
+    detail: string;
+    before?: Record<string, unknown> | null;
+    after?: Record<string, unknown> | null;
+  }
 ) => {
   try {
-    await (conn as PoolConnection).query(
-      `INSERT INTO sys_audit_log (operator_id, operator_name, action, object_type, object_no, detail, trace_id)
-       VALUES (?,?,?,?,?,?,?)`,
-      [operatorId, operatorName, action, 'tour_order', objectNo, detail, null]
+    await conn.query(
+      `INSERT INTO sys_audit_log
+         (actor_id, action, resource_type, resource_id, request_method, request_path,
+          before_data, after_data, trace_id, result)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [
+        input.actorId,
+        input.action,
+        'ORDER',
+        input.orderNo,
+        'POST',
+        input.requestPath,
+        input.before ? JSON.stringify(input.before) : null,
+        input.after ? JSON.stringify(input.after) : null,
+        null,
+        'SUCCESS'
+      ]
     );
-  } catch { /* 审计失败不阻断业务 */ }
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'audit.write_failed',
+      action: input.action,
+      order_no: input.orderNo,
+      message: error instanceof Error ? error.message : String(error)
+    }));
+  }
 };
 
 export interface ReviewRefundOptions {
@@ -105,7 +138,15 @@ export async function reviewRefund(conn: PoolConnection, opts: ReviewRefundOptio
     // 秒杀单退款要把「库存 + 每人已购」一起回补：只减限购计数会让名额永久消失，
     // 只加库存又会让用户退完再买不了。与取消订单共用同一入口，避免两条路径各写一份。
     await releaseSeckillCache(order);
-    await audit(conn, opts.reviewerId, reviewer, '退款审批通过', order.order_no, `金额 ${amount}`);
+    await audit(conn, {
+      actorId: opts.reviewerId ?? null,
+      action: '退款审批通过',
+      orderNo: String(order.order_no),
+      requestPath: opts.agencyId == null ? '/v1/platform/refunds/:id/approve' : '/v1/admin/orders/:id/refund/approve',
+      detail: `${reviewer} 审批通过，退款 ¥${amount}；${opts.remark || '审批通过'}`,
+      before: { status: order.status, refund_reason: order.refund_reason ?? null },
+      after: { status: REFUNDED_STATUS, amount, remark: opts.remark || '审批通过' }
+    });
     if (order.user_id) {
       await notifyUserQuietly({
         userId: Number(order.user_id),
@@ -146,7 +187,15 @@ export async function reviewRefund(conn: PoolConnection, opts: ReviewRefundOptio
      WHERE id=?`,
     [backTo, reviewer, opts.remark || '驳回退款申请', opts.orderId]
   );
-  await audit(conn, opts.reviewerId, reviewer, '退款驳回', order.order_no, opts.remark || '驳回退款申请');
+  await audit(conn, {
+    actorId: opts.reviewerId ?? null,
+    action: '退款驳回',
+    orderNo: String(order.order_no),
+    requestPath: opts.agencyId == null ? '/v1/platform/refunds/:id/reject' : '/v1/admin/orders/:id/refund/reject',
+    detail: `${reviewer} 驳回退款，订单回到 ${backTo}；${opts.remark || '驳回退款申请'}`,
+    before: { status: order.status, refund_reason: order.refund_reason ?? null },
+    after: { status: backTo, remark: opts.remark || '驳回退款申请' }
+  });
   if (order.user_id) {
     await notifyUserQuietly({
       userId: Number(order.user_id),

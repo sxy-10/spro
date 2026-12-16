@@ -18,6 +18,22 @@ backend/dist/
 frontend/dist/
 build/
 
+# 测试覆盖率报告（本地生成；需归档的证据手动复制到 docs/reports/s6-evidence/）
+coverage/
+
+# Vitest/Vite 加载配置时生成的临时文件
+*.timestamp-*.mjs
+
+# Playwright E2E 产物（本地查看；验收摘要归档到 docs/reports/s6-evidence/）
+playwright-report/
+test-results/
+e2e-results.json
+e2e/.runtime/
+deploy/.runtime/
+# E2E 运行产物（trace/截图/HTML 报告，88MB 级）
+e2e/.artifacts/
+e2e/e2e/
+
 # 日志与临时调试文件
 *.log
 npm-debug.log*

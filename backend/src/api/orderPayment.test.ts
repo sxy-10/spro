@@ -150,6 +150,10 @@ test('S1 payment: idempotent pay / refund state machine', async () => {
       return [{ affectedRows: 1 }];
     }
 
+    // 出票 + 站内通知：支付成功后链路补的两张表（database/26_user_center.sql）
+    if (sql.startsWith('INSERT INTO user_ticket')) return [{}];
+    if (sql.includes('INSERT INTO user_notification')) return [{}];
+
     throw new Error(`Unexpected SQL in payment test: ${sql}`);
   };
 

@@ -1,0 +1,10 @@
+notifications/unread-count tourist {"status":200,"body":{"code":0,"message":"ok","data":{"unread_count":0},"trace_id":"72e93d59-2c4d-443c-8316-ad3fe18abdfa"}}
+platform/system-meta super 200 audit_logs 50
+audit sample [{"operator_name":"联调-旅行社管理员","action":"UPDATE","object_type":"ROUTE","object_no":"15","detail":"PATCH /v1/admin/routes/15","trace_id":"d89b9767-e723-4129-8b9b-8d9497901a26","created_at":"2026-12-05T04:29:36.000Z"},{"operator_name":"联调-旅行社管理员","action":"PATCH","object_type":"RBAC","object_no":"15","detail":"PATCH /admin/routes/15","trace_id":"d89b9767-e723-4129-8b9b-8d9497901a26","created_at":"2026-12-05T04:29:36.000Z"},{"operator_name":"联调-旅行社管理员","action":"PATCH","object_type":"RBAC","object_no":"15","detail":"PATCH /admin/routes/15","trace_id":"e4bb506b-dd32-4833-9e48-13f1aacea913","created_at":"2026-12-05T04:29:22.000Z"}]
+platform/system-meta agency 403 20013 权限不足，禁止访问
+admin/seckill/sessions agency 200 {"list":[{"route_id":"2","route_title":"川西川藏南线7日越野风光自驾","title":"川西川藏南线7日越野风光自驾 明日秒杀","travel_date":"2026-12-15","start_at":"2026-12-15T01:00:00.000Z","end_at":"2026-12-15T13:00:00.000Z","total_seats":30,"sold_seats":0,"remaining_seats":30,"seckill_price_rmb":"299.00","base_price_rmb":"4680.00","per
+platform/orders?order_source=SECKILL 400 total  
+platform/finance/summary 200 {"total_gmv":"46920.00","pending_settle":"42370.00","pending_agencies":"2","settled_amount":"11970.00","refund_amount":"13400.00","refund_count":"1","seckill_gmv":"0.00","seckill_order_count":"0","seckill_refund_amount":"0.00"}
+platform/ai-service 200 {"provider":"deepseek","base_url":"https://api.deepseek.com","model":"deepseek-flash","key_configured":true,"enabled":true}
+rec/home 200 hot 7 11:1 12:2 21:3
+search/status 200 {"es":{"cluster_name":"docker-cluster","status":"green","timed_out":false,"number_of_nodes":1,"number_of_data_nodes":1,"active_primary_shards":0,"active_shards":0,"relocating_shards":0,"initializing_s

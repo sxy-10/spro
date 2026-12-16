@@ -1,7 +1,5 @@
 import RolesPage from './pages/platform/RolesPage'
-import OperationLogPage from './pages/platform/logs/OperationLogPage'
-import LoginLogPage from './pages/platform/logs/LoginLogPage'
-import SystemLogPage from './pages/platform/logs/SystemLogPage'
+import LogCenterPage from './pages/platform/logs/LogCenterPage'
 import ServerErrorPage from './pages/error/ServerErrorPage'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout'
@@ -103,9 +101,10 @@ export default function App() {
         <Route path="ai-service" element={<AiServicePage />} />
         <Route path="system-meta" element={<SystemMetaPage />} />
         <Route path="roles" element={<RolesPage />} />
-        <Route path="logs/operation" element={<OperationLogPage />} />
-        <Route path="logs/login" element={<LoginLogPage />} />
-        <Route path="logs/system" element={<SystemLogPage />} />
+        <Route path="logs" element={<LogCenterPage />} />
+        <Route path="logs/operation" element={<Navigate to="/platform/logs?type=operation" replace />} />
+        <Route path="logs/login" element={<Navigate to="/platform/logs?type=login" replace />} />
+        <Route path="logs/system" element={<Navigate to="/platform/logs?type=system" replace />} />
       </Route>
       <Route path="/403" element={<ForbiddenPage />} />
       <Route path="/500" element={<ServerErrorPage />} />

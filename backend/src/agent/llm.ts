@@ -6,6 +6,8 @@
  * - 所有日志只输出模型名 / 耗时 / token 用量，出错信息做脱敏；
  * - 未配置密钥或调用失败时统一返回 null，由调用方平滑回退到本地规则引擎。
  */
+import { configuredHosts, externalHttpsUrl } from '../lib/outboundUrl.js';
+
 const DEFAULT_BASE = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-flash';
 const FALLBACK_MODEL = 'deepseek-chat';
@@ -126,8 +128,11 @@ async function callOnce(messages: ChatMessage[], model: string, opts: ChatOption
   }
 
   try {
-    const res = await fetch(`${llmBaseUrl()}/chat/completions`, {
+    const endpoint = externalHttpsUrl(`${llmBaseUrl()}/chat/completions`,
+      ['api.deepseek.com', ...configuredHosts(process.env.LLM_ALLOWED_HOSTS)]);
+    const res = await fetch(endpoint.toString(), {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${llmKey(opts.apiKey)}`,

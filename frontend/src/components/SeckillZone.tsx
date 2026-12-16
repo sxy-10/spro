@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { request } from '../api';
+import { ADMIN_WEB_URL } from '../lib/config';
+import { usePermission } from '../hooks/useAuth';
 import { SeckillButton } from './SeckillButton';
 import { Icon } from './Icon';
 
@@ -94,6 +96,10 @@ export function SeckillZone({
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
   const refreshTimer = useRef<number | null>(null);
+  // C 端没有管理屏，管理类操作全在 Web（java-web · agency-web）。
+  // 这里只做一件事：给有「秒杀活动改」权限的账号在空态里补一条去中台的入口，
+  // 游客看不到这条链接，仍是纯 C 端文案。
+  const canManageSeckill = usePermission('seckill:activity:update');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -156,9 +162,25 @@ export function SeckillZone({
 
   const renderSessionList = () => {
     if (sessions.length === 0) {
+      // 列表只取「出行日期 >= 今天且名额 > 0」的场次，历史上演示场次（12/01、12/08 之类）即使
+      // 销售窗口没结束也不会出现在这里 —— 有管理权限的账号要把这层原因讲明白，别让人以为是没建。
       return (
         <div className="seckill-zone-card empty">
-          <span>当前还没有秒杀场次，可在「旅行社管理中台 → 秒杀活动」新建。</span>
+          {canManageSeckill ? (
+            <>
+              <span>当前没有可售的秒杀场次（还没新建，或场次出行日期都早于今天）。</span>
+              <a
+                className="seckill-zone-admin-link"
+                href={`${ADMIN_WEB_URL}/agency/seckill`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                去管理中台新建 →
+              </a>
+            </>
+          ) : (
+            <span>当前暂无可参与的秒杀活动。</span>
+          )}
         </div>
       );
     }

@@ -57,8 +57,20 @@ export interface SearchDocument {
 }
 
 /** 索引 mapping 定义（PUT /{index} 的 body） */
-export function buildIndexDefinition(indexName: string): Record<string, unknown> {
-  return {
+/**
+ * @param indexName 物理索引名（推荐带 _v<N> 版本）
+ * @param options.includeAlias 是否在 create 时顺手绑别名。
+ *        **0 停机迁移必须传 false**：如果建 v2 时就绑别名，v2 是空索引，
+ *        从 create 到 reindex 完成这段时间搜索会查到 0 条 —— 那是停机，不是 0 停机。
+ *        正确顺序：建 v2（不绑别名）→ reindex → 校验条数 → _aliases 原子切换。
+ */
+export function buildIndexDefinition(
+  indexName: string,
+  options: { includeAlias?: boolean; alias?: string } = {}
+): Record<string, unknown> {
+  const includeAlias = options.includeAlias !== false;
+  const alias = options.alias ?? SEARCH_INDEX_ALIAS;
+  const definition: Record<string, unknown> = {
     settings: {
       number_of_shards: 1,
       number_of_replicas: 0,
@@ -123,12 +135,15 @@ export function buildIndexDefinition(indexName: string): Record<string, unknown>
         ref_id: { type: 'keyword' },
         synced_at: { type: 'date', format: 'strict_date_optional_time||epoch_millis' }
       }
-    },
-    // 索引别名在 create 时一并声明，后续 _aliases 切换无需重建客户端
-    aliases: {
-      [SEARCH_INDEX_ALIAS]: {}
     }
   };
+
+  // 别名在 create 时一并声明，后续 _aliases 切换无需重建客户端；
+  // 迁移新版本索引时必须关掉，否则创建即切别名 = 用空索引服务线上（见函数注释）
+  if (includeAlias) {
+    definition.aliases = { [alias]: {} };
+  }
+  return definition;
 }
 
 /**

@@ -1,0 +1,30 @@
+# 棒3 · Canal 订阅（叠加在 docker-compose.yml 之上使用）
+#
+# 启动（会同时拉起 mysql binlog + canal-server）：
+#   docker compose --env-file backend/.env \
+#     -f deploy/docker-compose.yml -f deploy/docker-compose.canal.yml up -d
+#
+# 说明：
+#   - mysql 服务在 docker-compose.yml 已开启 log-bin + ROW + FULL 行镜像；
+#   - canal-server 以 root 账号伪装成从库拉取 travel_agent_db 的 binlog；
+#     口令由 deploy/canal/entrypoint.sh 注入，不写进配置文件；
+#   - 宿主机可用 `mysqlbinlog` / backend/scripts/binlog-subscribe.ts 直连验证，
+#     也可以用 Canal 客户端订阅 127.0.0.1:11111 的 TCP 协议。
+services:
+  canal-server:
+    image: canal/canal-server:v1.1.8
+    container_name: spro-canal
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD before starting compose}
+      CANAL_DESTINATION: travel_agent_db
+    ports:
+      - "127.0.0.1:11111:11111"
+    volumes:
+      - ./canal/canal.properties:/home/admin/canal-server/conf/canal.properties:ro
+      - ./canal/instance/travel_agent_db.properties.template:/tmp/canal-config/instance.properties:ro
+      - ./canal/entrypoint.sh:/tmp/canal-entrypoint.sh:ro
+    entrypoint: ["/bin/bash", "/tmp/canal-entrypoint.sh"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped

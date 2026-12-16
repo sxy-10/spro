@@ -1,0 +1,131 @@
+{
+  "es": {
+    "cluster_name": "s5-verify",
+    "status": "green",
+    "timed_out": false,
+    "number_of_nodes": 1,
+    "number_of_data_nodes": 1,
+    "active_primary_shards": 1,
+    "active_shards": 1,
+    "relocating_shards": 0,
+    "initializing_shards": 0,
+    "unassigned_shards": 0,
+    "delayed_unassigned_shards": 0,
+    "number_of_pending_tasks": 0,
+    "number_of_in_flight_fetch": 0,
+    "task_max_waiting_in_queue_millis": 0,
+    "active_shards_percent_as_number": 100
+  },
+  "index": "travel_search_v1",
+  "alias": "travel_search",
+  "seed": {
+    "written": 0,
+    "tookMs": 0,
+    "count": 200000
+  },
+  "probe": {
+    "total": 81,
+    "intervalMs": 200,
+    "non200": 0,
+    "zeroHit": 0,
+    "p50Ms": 52,
+    "p95Ms": 61,
+    "maxMs": 70,
+    "firstAt": "2026-12-13T12:16:18.820Z",
+    "lastAt": "2026-12-13T12:16:39.611Z"
+  },
+  "migration": {
+    "ok": true,
+    "alias": "travel_search",
+    "from": "travel_search_v1",
+    "to": "travel_search_v2",
+    "docCountFrom": 200000,
+    "docCountTo": 200000,
+    "aliasDocCount": 10000,
+    "steps": [
+      {
+        "order": 1,
+        "action": "check",
+        "target": "travel_search",
+        "ok": true,
+        "detail": "别名 travel_search 当前指向 travel_search_v1",
+        "tookMs": 18
+      },
+      {
+        "order": 2,
+        "action": "check",
+        "target": "travel_search_v2",
+        "ok": true,
+        "detail": "travel_search_v2 不存在，可以安全创建",
+        "tookMs": 16
+      },
+      {
+        "order": 3,
+        "action": "create",
+        "target": "travel_search_v2",
+        "ok": true,
+        "detail": "已按最新 mapping 创建 travel_search_v2（未绑别名，线上仍读 travel_search_v1）",
+        "tookMs": 639
+      },
+      {
+        "order": 4,
+        "action": "verify",
+        "target": "travel_search_v1",
+        "ok": true,
+        "detail": "travel_search_v1 现有 200000 条",
+        "tookMs": 10
+      },
+      {
+        "order": 5,
+        "action": "reindex",
+        "target": "travel_search_v1 → travel_search_v2",
+        "ok": true,
+        "detail": "搬运 200000 条，ES 耗时 14206ms",
+        "tookMs": 14215
+      },
+      {
+        "order": 6,
+        "action": "refresh",
+        "target": "travel_search_v2",
+        "ok": true,
+        "detail": "已强制 refresh，新索引可查",
+        "tookMs": 602
+      },
+      {
+        "order": 7,
+        "action": "verify",
+        "target": "travel_search_v1 vs travel_search_v2",
+        "ok": true,
+        "detail": "两边都是 200000 条，允许切别名",
+        "tookMs": 17
+      },
+      {
+        "order": 8,
+        "action": "alias",
+        "target": "travel_search → travel_search_v2",
+        "ok": true,
+        "detail": "别名原先指向 [travel_search_v1]，已切到 travel_search_v2",
+        "tookMs": 253
+      },
+      {
+        "order": 9,
+        "action": "smoke",
+        "target": "travel_search",
+        "ok": true,
+        "detail": "经别名 travel_search 搜索命中 10000 条（2026-12-13T12:16:37.573Z）",
+        "tookMs": 33
+      }
+    ],
+    "startedAt": "2026-12-13T12:16:21.769Z",
+    "finishedAt": "2026-12-13T12:16:37.573Z",
+    "durationMs": 15804,
+    "rollback": {
+      "method": "POST",
+      "path": "/v1/search/admin/index/rollback",
+      "body": {
+        "to": "travel_search_v1"
+      }
+    }
+  },
+  "failure": null
+}

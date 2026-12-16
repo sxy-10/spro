@@ -23,7 +23,7 @@ import { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { authenticateJwt } from '../auth/passport.js';
 import { requireAction } from '../auth/rbac.js';
 import { pool } from '../db/connection.js';
-import { ApiError, id, page, reply, run, write } from './core.js';
+import { ApiError, id, maskMobile, page, reply, run, write } from './core.js';
 import { onlineDevices } from '../im/presence.js';
 
 export const imAgentRouter = Router();
@@ -83,10 +83,6 @@ type Conn = typeof pool | PoolConnection;
 const meOf = (res: any): number => Number(res.locals.user?.id ?? 0);
 
 /** 手机号脱敏（只在列表里露前 3 后 4，详情由客服点开会话再看） */
-const maskPhone = (phone: unknown): string | null => {
-  const text = phone == null ? '' : String(phone);
-  return /^\d{11}$/.test(text) ? `${text.slice(0, 3)}****${text.slice(7)}` : text || null;
-};
 
 async function loadOf(conn: Conn, userId: number) {
   const [statusRows] = await conn.query<RowDataPacket[]>(
@@ -198,7 +194,7 @@ imAgentRouter.get('/im/agent/queue', requireAction('im:agent', 'query'), run(asy
       const waitSeconds = Number(row.wait_seconds ?? 0);
       return {
         ...row,
-        counterpart_phone: maskPhone(row.counterpart_phone),
+        counterpart_phone: maskMobile(row.counterpart_phone),
         unread_count: Number(row.unread_count ?? 0),
         wait_seconds: Math.max(waitSeconds, 0),
         // 单列表模式：不再依赖 scope 参数，按会话自身状态判断（仅「无人接待的进行中会话」算 SLA 超时）

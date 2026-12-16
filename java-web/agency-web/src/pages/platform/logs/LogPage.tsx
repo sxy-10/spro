@@ -182,6 +182,7 @@ export default function LogPage({ type }: { type: 'login' | 'operation' | 'syste
         rowKey={type === 'system' ? (_, index) => `sys-${index}` : 'id'}
         loading={loading}
         dataSource={rows}
+        locale={{ emptyText: '暂无日志数据' }}
         pagination={{
           current: page, pageSize: size, total,
           showSizeChanger: true,

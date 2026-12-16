@@ -62,20 +62,17 @@ services:
     depends_on:
       - jobmanager
       - taskmanager
+    # S5：参数拼装放在 shell 里，只把"有值"的可选参数拼进去。
+    # 为什么不直接写 `--redis.password ${FLINK_REDIS_PASSWORD:-}`：
+    #   空值会把后面的 `--window.seconds` 吞成 password 的值（compose 变量替换不保留空格）。
     command: >
       bash -c "
-      flink run -d -m jobmanager:8081
-      -c com.travel.rec.RecProfileJob
-      /opt/flink/usrlib/rec-profile-job.jar
-      --kafka.brokers ${FLINK_KAFKA_BROKERS:-kafka:29092}
-      --kafka.topic ${FLINK_KAFKA_TOPIC:-rec.events}
-      --redis.host ${FLINK_REDIS_HOST:-redis}
-      --redis.port ${FLINK_REDIS_PORT:-6379}
-      --window.seconds ${FLINK_WINDOW_SECONDS:-600}
-      && echo 'job submitted'"
+      set -e;
+      ARGS='--kafka.brokers ${FLINK_KAFKA_BROKERS:-kafka:29092} --kafka.topic ${FLINK_KAFKA_TOPIC:-rec.events} --kafka.group ${FLINK_KAFKA_GROUP:-flink-rec-profile} --redis.host ${FLINK_REDIS_HOST:-redis} --redis.port ${FLINK_REDIS_PORT:-6379} --window.seconds ${FLINK_WINDOW_SECONDS:-600} --hot.window.seconds ${FLINK_HOT_WINDOW_SECONDS:-60} --hot.top.n ${FLINK_HOT_TOP_N:-50} --parallelism ${FLINK_PARALLELISM:-1}';
+      if [ -n \"$$REDIS_PASSWORD\" ]; then ARGS=\"$$ARGS --redis.password $$REDIS_PASSWORD\"; fi;
+      flink run -d -m jobmanager:8081 -c com.travel.rec.RecProfileJob /opt/flink/usrlib/rec-profile-job.jar $$ARGS;
+      echo 'job submitted with:' $$ARGS"
     environment:
-      # 密码走环境变量而不是命令行：compose 把空变量替换成空串时，
-      # `--redis.password` 会把后面的 `--window.seconds` 吞成它的值。
       REDIS_PASSWORD: "${FLINK_REDIS_PASSWORD:-}"
     volumes:
       - ../flink/target/rec-profile-job.jar:/opt/flink/usrlib/rec-profile-job.jar:ro

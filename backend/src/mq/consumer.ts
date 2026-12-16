@@ -6,6 +6,7 @@ import { SeckillMessage, publishSeckillRetry, publishToDlq } from './producer.js
 import { seckillStockKey, seckillUserKey } from '../api/stockCache.js';
 import { notifyUserQuietly } from '../api/notifications.js';
 import { isMemoryMq, takeSeckill } from './memoryQueue.js';
+import { phoneIndex, protectPhone } from '../lib/fieldCrypto.js';
 import {
   createKafkaAdmin,
   createKafkaConsumer,
@@ -163,12 +164,17 @@ async function createOrder(msg: SeckillMessage): Promise<{
     }
     const amount = (price * msg.people).toFixed(2);
     const orderNo = `SK${Date.now()}${Math.floor(Math.random() * 10000)}`;
+    const contactPhone = msg.contactMobile ?? null;
+    const contactIndex = phoneIndex(contactPhone);
     const [inserted] = await conn.query<ResultSetHeader>(
       `INSERT INTO tour_order
         (order_no, user_id, product_id, travel_date, traveler_count, total_amount,
-         order_source, unit_price_rmb, status, req_id, is_stock_locked, contact_phone, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'SECKILL', ?, 'PENDING', ?, 0, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE))`,
-      [orderNo, msg.userId, msg.routeId, msg.date, msg.people, amount, price.toFixed(2), msg.reqId, msg.contactMobile ?? null]
+         order_source, unit_price_rmb, status, req_id, is_stock_locked, contact_phone, expires_at
+         ${contactIndex ? ',contact_phone_lookup' : ''})
+       VALUES (?, ?, ?, ?, ?, ?, 'SECKILL', ?, 'PENDING', ?, 0, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)
+         ${contactIndex ? ',?' : ''})`,
+      [orderNo, msg.userId, msg.routeId, msg.date, msg.people, amount, price.toFixed(2), msg.reqId,
+        protectPhone(contactPhone), ...(contactIndex ? [contactIndex] : [])]
     );
     await conn.commit();
     await notifyUserQuietly({

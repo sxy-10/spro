@@ -1,0 +1,18 @@
+title = "spro gitleaks config (exclude generated/artifacts)"
+[extend]
+useDefault = true
+[[allowlists]]
+description = "generated and runtime artifacts"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)dist/''',
+  '''(^|/)target/''',
+  '''(^|/)\.artifacts/''',
+  '''(^|/)\.runtime/''',
+  '''(^|/)test-results/''',
+  '''(^|/)playwright-report/''',
+  '''(^|/)\.workbuddy/''',
+  '''docs/reports/security/''',
+  '''e2e/\.artifacts/''',
+  '''backend/\.env$''',
+]

@@ -1,0 +1,346 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for lib/planDisplay.ts</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../prettify.css" />
+    <link rel="stylesheet" href="../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../index.html">All files</a> / <a href="index.html">lib</a> planDisplay.ts</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">89.85% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>62/69</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">67.64% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>23/34</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>4/4</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">89.85% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>62/69</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line high'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a>
+<a name='L88'></a><a href='#L88'>88</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">18x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">18x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">18x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">18x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">import type { PlanActivity, PlanDay, PlanDetail, RawPlanDay, RawPlanDetail } from './types'
+&nbsp;
+/**
+ * B 端 AI 规划详情归一化。
+ *
+ * 背景：Node /v1/plans 的 detail 直接返回 planner 原生 snapshot（snake_case），
+ * 没有走 C 端 aiAgentRouter 里的 appItinerary 转换。字段映射见该函数，
+ * 逻辑与 backend/src/api/aiAgentRouter.ts:304-359 保持一致。
+ *
+ * 只做展示映射，不改数据、不落库。
+ */
+export function toPlanDisplay(raw: RawPlanDetail): PlanDetail {
+  const pref = raw.<span class="branch-0 cbranch-no" title="branch not covered" >user_preference ?? {}</span>
+  const days: PlanDay[] = (raw.<span class="branch-0 cbranch-no" title="branch not covered" >days ?? []).m</span>ap((d: RawPlanDay, index: number) =&gt; ({
+    dayIndex: d.<span class="branch-0 cbranch-no" title="branch not covered" >day_index ?? index + 1,</span>
+    dayLabel: `第 ${index + 1} 天 · ${d.<span class="branch-0 cbranch-no" title="branch not covered" >city_name ?? ''}</span>`,
+    cityTheme: d.theme_title || `${d.<span class="branch-0 cbranch-no" title="branch not covered" >city_name ?? ''}</span>风光漫游`,
+    items: buildItems(d),
+  }))
+&nbsp;
+  const destination = (pref.destination_cities ?? []).join(' · ') || '目的地'
+  const departure = pref.departure_city || '出发地'
+  const daysCount = pref.days_count ?? days.length
+  const nightsCount = pref.nights_count ?? Math.max(0, daysCount - 1)
+&nbsp;
+  return {
+    plan_id: raw.plan_id,
+    version: raw.version,
+    status: raw.status,
+    is_estimated: raw.is_estimated,
+    title: raw.plan_title,
+    // 路线：出发地 → 目的地，与 C 端一致。
+    route_text: `${departure} ➔ ${destination}`,
+    duration_summary: `${daysCount}天${nightsCount}晚`,
+    sub_tag_text: pref.travel_style || '',
+    // 预算：原生是字符串 "5000.00"，转数字供 toLocaleString 展示。
+    budget_summary_rmb: raw.estimated_total_budget_rmb != null
+      ? Number(raw.estimated_total_budget_rmb<span class="branch-0 cbranch-no" title="branch not covered" >)</span>
+<span class="cstat-no" title="statement not covered" >      : undefined,</span>
+    days,
+    raw,
+  }
+}
+&nbsp;
+function buildItems(d: RawPlanDay): PlanActivity[] {
+  const sightseeing = (acts: RawPlanDay['morning_activities'], timeString: string): PlanActivity[] =&gt;
+    (acts ?? []).map((a) =&gt; ({
+      timeString,
+      category: 'attraction',
+      title: a.attraction_name,
+      description: a.<span class="branch-0 cbranch-no" title="branch not covered" >recommended_reason || a.booking_notice,</span>
+      highlightReason: a.suggested_duration_hours ? `建议游玩 ${a.suggested_duration_hours<span class="branch-0 cbranch-no" title="branch not covered" >} 小时` : undefined,</span>
+    }))
+&nbsp;
+  const meals = (mealType: string): PlanActivity[] =&gt;
+    (d.meals ?? []).filter((m) =&gt; m.meal_type === mealType).map((m) =&gt; ({
+      timeString: mealType === 'lunch' ? <span class="branch-0 cbranch-no" title="branch not covered" >'午餐' : mealType === 'dinner' ? '晚餐' : '早餐',</span>
+      category: 'meal',
+      title: m.restaurant_name,
+      description: m.reason,
+      metricsText: `人均 ¥${m.<span class="branch-0 cbranch-no" title="branch not covered" >average_cost_rmb ?? '-'}</span>${m.specialty_dishes?.length ? ` | 招牌：${m.specialty_dishes.join('、')<span class="branch-0 cbranch-no" title="branch not covered" >}` : ''}</span>`,
+    }))
+&nbsp;
+  const items: PlanActivity[] = [
+    ...(d.transfers ?? []).map((t) =&gt; ({
+<span class="cstat-no" title="statement not covered" >      timeString: '大交通',</span>
+<span class="cstat-no" title="statement not covered" >      category: 'transport' as const,</span>
+<span class="cstat-no" title="statement not covered" >      badgeText: t.transport_mode,</span>
+<span class="cstat-no" title="statement not covered" >      title: `${t.origin ?? ''} ➔ ${t.destination ?? ''}`,</span>
+<span class="cstat-no" title="statement not covered" >      description: `用时 ${t.estimated_duration_minutes ?? '-'}分钟 · 费用约 ¥${t.estimated_cost_rmb ?? '-'}`,</span>
+<span class="cstat-no" title="statement not covered" >      highlightReason: t.transfer_tips,</span>
+    })),
+    ...meals('breakfast'),
+    ...sightseeing(d.morning_activities, '上午'),
+    ...meals('lunch'),
+    ...sightseeing(d.afternoon_activities, '下午'),
+    ...meals('dinner'),
+    ...sightseeing(d.evening_activities, '晚上'),
+    ...(d.accommodation?.hotel_name ? [{
+      timeString: '住宿',
+      category: 'hotel' as const,
+      title: d.accommodation.hotel_name,
+      description: d.accommodation.location_summary,
+    }] : []),
+  ]
+  return items.length ? items : [{ category: 'notice', title: '当天安排待确认' }]
+}
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-12-14T03:11:58.404Z
+            </div>
+        <script src="../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../sorter.js"></script>
+        <script src="../block-navigation.js"></script>
+    </body>
+</html>
+    

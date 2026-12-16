@@ -7,6 +7,7 @@ import { requireAction } from '../auth/rbac.js';
 import { TravelPlannerAgent } from '../agent/planner.js';
 import { generateUlid } from '../db/repository.js';
 import { reviewRefund, listRefundRequests } from './refundReview.js';
+import { accountPhoneFields, matchPhone } from '../lib/fieldCrypto.js';
 
 /**
  * B 端（旅行社）扩展接口 —— 支撑 Web 端原型 8 页面的真实数据
@@ -90,9 +91,10 @@ agencyExt.get('/admin/orders', requireAction('order:manage', 'query'), run(async
   if (p.route_id) { conds.push('o.product_id = ?'); params.push(p.route_id); }
   if (p.travel_date) { conds.push('o.travel_date = ?'); params.push(p.travel_date); }
   if (p.keyword) {
-    conds.push('(o.order_no LIKE ? OR o.contact_phone LIKE ? OR o.contact_name LIKE ?)');
+    const lookup = matchPhone('o.contact_phone', p.keyword, true);
+    conds.push(`(o.order_no LIKE ? OR ${lookup.sql} OR o.contact_name LIKE ?)`);
     const like = `%${p.keyword}%`;
-    params.push(like, like, like);
+    params.push(like, ...lookup.params, like);
   }
   const where = ` FROM tour_order o JOIN travel_product p ON p.id = o.product_id WHERE ${conds.join(' AND ')}`;
   const data = await list(pool,
@@ -263,8 +265,9 @@ agencyExt.get('/admin/customers', requireAction('customer:customer', 'query'), r
     `EXISTS (SELECT 1 FROM tour_order o JOIN travel_product p2 ON p2.id=o.product_id WHERE o.user_id=u.id AND p2.agency_id = ?)`];
   const params: unknown[] = [agencyOf(req).agency_id];
   if (p.keyword) {
-    conds.push('(u.nickname LIKE ? OR u.phone LIKE ?)');
-    params.push(`%${p.keyword}%`, `%${p.keyword}%`);
+    const lookup = matchPhone('u.phone', p.keyword, true);
+    conds.push(`(u.nickname LIKE ? OR ${lookup.sql})`);
+    params.push(`%${p.keyword}%`, ...lookup.params);
   }
   const where = ` WHERE ${conds.join(' AND ')}`;
   const data = await list(pool,
@@ -805,14 +808,24 @@ agencyExt.post('/admin/members', requireAction('agency:member', 'add'), run(asyn
   const body = memberInput.parse(req.body);
   const user = agencyOf(req);
   const { hashPassword } = await import('../auth/security.js');
+  const passwordHash = await hashPassword(body.password);
   await write(req, res, async (conn) => {
     try {
-      const [rs] = await conn.query<ResultSetHeader>(
-        `INSERT INTO sys_user (agency_id, username, password_hash, nickname, phone, role) VALUES (?,?,?,?,?,'ADMIN')`,
-        [user.agency_id, body.username, hashPassword(body.password), body.nickname, body.phone ?? null]);
+      if (body.phone) {
+        const lookup = matchPhone('phone', body.phone);
+        const [existing] = await conn.query<RowDataPacket[]>(
+          `SELECT id FROM sys_user WHERE ${lookup.sql} LIMIT 1`, lookup.params
+        );
+        if (existing.length) throw new ApiError(409, 20015, '手机号已存在');
+      }
+      const fields = accountPhoneFields(body.username, body.phone ?? null);
+      const [rs] = await conn.query<ResultSetHeader>('INSERT INTO sys_user SET ?', {
+        ...fields, agency_id: user.agency_id,
+        password_hash: passwordHash, nickname: body.nickname, role: 'ADMIN'
+      });
       await conn.query('INSERT IGNORE INTO sys_user_role (user_id, role_id) VALUES (?, 4)', [rs.insertId]);
-      await audit(conn, user.id, user.nickname, '新增社内成员', 'user', body.username, body.nickname);
-      return { data: { user_id: String(rs.insertId), username: body.username, nickname: body.nickname }, status: 201 };
+      await audit(conn, user.id, user.nickname, '新增社内成员', 'user', String(rs.insertId), body.nickname);
+      return { data: { user_id: String(rs.insertId), username: fields.username, nickname: body.nickname }, status: 201 };
     } catch (err: unknown) {
       if ((err as { code?: string }).code === 'ER_DUP_ENTRY') throw new ApiError(409, 20015, '登录名或手机号已存在');
       throw err;

@@ -6,18 +6,22 @@ import { reconcileSeckillStock, warmUpAllSeckillStock } from './api/stockCache.j
 import { expireUnpaidOrders } from './api/stock.js';
 import { startSeckillConsumer, getQueueStats } from './mq/consumer.js';
 import { startImNotifyConsumer, stopImNotifyConsumer } from './mq/imNotifyConsumer.js';
-import { disconnectKafkaProducer } from './mq/kafka.js';
+import { disconnectKafkaProducer, ensureKafkaTopics } from './mq/kafka.js';
 import { waitForRedis } from './db/redis.js';
 import { attachWs } from './im/wsServer.js';
 import { startPresenceJanitor } from './im/presence.js';
 import { logEvent } from './im/protocol.js';
 import { warmCache } from './db/warmup.js';
+import { fieldKey } from './lib/fieldCrypto.js';
 // S3 / rlzn：ES 全文搜索客户端与同步 worker
 import { createEsClientFromEnv, EsClientError } from './search/esClient.js';
 import { SearchSyncService } from './search/syncService.js';
 import { configureSearchRouter } from './api/searchRouter.js';
 import { buildIndexDefinition, SEARCH_INDEX, BIGDATA_INDEX, buildBigdataIndexDefinition } from './search/indexDefinition.js';
 secret();
+if (!fieldKey() && process.env.NODE_ENV === 'production') {
+  throw new Error('生产环境需要配置 FIELD_ENCRYPTION_KEY');
+}
 
 /* ------------------------------------------------------------------ *
  * S3 / T3：ES 客户端与同步 worker 初始化
@@ -69,6 +73,15 @@ server.listen(Number(process.env.PORT) || 3001, () => {
 });
 server.requestTimeout = 30000;
 server.headersTimeout = 15000;
+
+// Kafka 启动时幂等建 topic：compose 的 kafka-init 是首选，这里是宿主机直连 Kafka 时的兜底。
+// 不可用时只降级日志，不阻塞 HTTP 启动（与 ES 的处理方式一致）。
+void ensureKafkaTopics().catch((error: unknown) => {
+  console.error(JSON.stringify({
+    event: 'kafka.topics_unavailable',
+    message: error instanceof Error ? error.message : String(error),
+  }));
+});
 
 const stopSeckillConsumer = startSeckillConsumer();
 // IM 离线通知消费者（组员3 · 第 3 棒）：读 im:notify，离线参与者 INCR im:offline:{uid}

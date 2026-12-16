@@ -50,11 +50,29 @@ export function SearchStatePanel({
         title="搜索服务暂时不可用"
         subTitle={error ?? '请稍后重试；如持续失败，请检查 ES 服务与数据同步状态。'}
         extra={
-          onRetry && (
-            <Button type="primary" icon={<ReloadOutlined />} onClick={onRetry}>
-              重试
-            </Button>
-          )
+          <Space direction="vertical" size={10} align="center">
+            {onRetry && (
+              <Button type="primary" icon={<ReloadOutlined />} onClick={onRetry}>
+                重试
+              </Button>
+            )}
+            {/* S5 降级出口：ES 503 时不让用户卡死，热点词仍可点（热词来自 MySQL，不依赖 ES） */}
+            {hotWords.length > 0 && (
+              <Space size={[4, 8]} wrap style={{ justifyContent: 'center' }}>
+                <Text type="secondary">也可以看看大家都在搜：</Text>
+                {hotWords.slice(0, 6).map((word) => (
+                  <Tag
+                    key={word}
+                    className="search-hot-tag"
+                    icon={<SearchOutlined />}
+                    onClick={() => onHotWordClick?.(word)}
+                  >
+                    {word}
+                  </Tag>
+                ))}
+              </Space>
+            )}
+          </Space>
         }
       />
     )

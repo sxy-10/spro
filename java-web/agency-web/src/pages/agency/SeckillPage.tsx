@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   Alert, Button, Card, Form, Input, InputNumber, Modal, Select, Space, Switch, Tag, Typography, message,
 } from 'antd'
-import { EditOutlined, ReloadOutlined } from '@ant-design/icons'
+import { EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api, ApiError, qs } from '../../lib/http'
 import { Permission } from '../../components/Permission'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -46,6 +46,9 @@ interface EditValues {
   seckill_title?: string
 }
 
+/** 新建时多出两项：场次落在哪条线路、哪一天；编辑时这两项由表格行决定，不可改。 */
+type FormValues = EditValues & { route_id?: number; travel_date?: string }
+
 const STATUS: Record<CampaignStatus, { text: string; color: string }> = {
   active: { text: '进行中', color: 'green' },
   not_started: { text: '未开始', color: 'blue' },
@@ -75,9 +78,12 @@ export default function SeckillPage() {
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [editing, setEditing] = useState<SeckillSession | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [routeOptions, setRouteOptions] = useState<Array<{ value: number; label: string }>>([])
+  const [routeOptionsError, setRouteOptionsError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [filters, setFilters] = useState<SearchValues>({})
-  const [form] = Form.useForm<EditValues>()
+  const [form] = Form.useForm<FormValues>()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -103,7 +109,43 @@ export default function SeckillPage() {
     void load()
   }, [load])
 
+  // 新建场次要选线路：只列在售线路（后端 PUT 只接受 status='ON_SALE' 的线路）
+  // 注意 Node 分页上限是 size<=100（core.ts 的 page()），早先传 200 会直接 400，
+  // 被 catch 静默吞掉后就表现为"线路管理里有在售线路，这里却说没有"。
+  const loadRouteOptions = useCallback(async () => {
+    setRouteOptionsError(null)
+    try {
+      const collected: Array<{ value: number; label: string }> = []
+      for (let page = 1; page <= 10; page += 1) {
+        const data = await api.get<{ list: Array<{ id: string; title: string }>; total: number }>(
+          `/api/agency/routes${qs({ page, size: 100, status: 'ON_SALE', sort: '-created_at' })}`,
+        )
+        collected.push(...data.list.map((row) => ({ value: Number(row.id), label: row.title })))
+        if (data.list.length < 100) break
+      }
+      setRouteOptions(collected)
+    } catch (e) {
+      setRouteOptions([])
+      setRouteOptionsError(e instanceof ApiError ? e.message : String(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadRouteOptions()
+  }, [loadRouteOptions])
+
+  function openCreate() {
+    setEditing(null)
+    setCreating(true)
+    setActionError(null)
+    form.resetFields()
+    form.setFieldsValue({ seckill_enabled: true, seckill_per_user_limit: 1, seckill_total_seats: 10 })
+    // 每次打开都重拉一次：刚在线路管理里上架的线路，不刷新页面也能选到
+    void loadRouteOptions()
+  }
+
   function openEdit(row: SeckillSession) {
+    setCreating(false)
     setEditing(row)
     setActionError(null)
     form.setFieldsValue({
@@ -118,16 +160,25 @@ export default function SeckillPage() {
   }
 
   async function submitEdit() {
-    if (!editing) return
     const values = await form.validateFields()
+    const routeId = creating ? values.route_id : editing ? Number(editing.route_id) : undefined
+    const travelDate = creating ? values.travel_date : editing?.travel_date
+    if (!routeId || !travelDate) return
     setSaving(true)
     setActionError(null)
     try {
-      await api.put(
-        `/api/agency/seckill/sessions/${editing.route_id}/${editing.travel_date}`,
-        values,
-      )
-      message.success('秒杀活动已保存，Redis 名额已按新配置重刷')
+      // 后端 updateSchema 是 .strict()：多传 route_id / travel_date 会被判非法，这里显式挑字段
+      await api.put(`/api/agency/seckill/sessions/${routeId}/${travelDate}`, {
+        seckill_total_seats: values.seckill_total_seats,
+        seckill_price_rmb: values.seckill_price_rmb,
+        seckill_start_at: values.seckill_start_at,
+        seckill_end_at: values.seckill_end_at,
+        seckill_enabled: values.seckill_enabled,
+        seckill_per_user_limit: values.seckill_per_user_limit,
+        seckill_title: values.seckill_title,
+      })
+      message.success(creating ? '秒杀活动已创建' : '秒杀活动已保存，Redis 名额已按新配置重刷')
+      setCreating(false)
       setEditing(null)
       await load()
     } catch (e) {
@@ -143,9 +194,16 @@ export default function SeckillPage() {
         title="秒杀活动"
         description="配置本社线路的秒杀名额、场次价、时间窗与每人限购；C 端抢购价与 P 端监控口径都取自这里。"
         extra={
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
-            刷新
-          </Button>
+          <Space>
+            <Permission code="seckill:activity:update">
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                新建秒杀活动
+              </Button>
+            </Permission>
+            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+              刷新
+            </Button>
+          </Space>
         }
       />
 
@@ -178,6 +236,7 @@ export default function SeckillPage() {
           error={error}
           onRetry={() => void load()}
           dataSource={rows}
+          emptyText="当前还没有秒杀场次，可在「旅行社工作台 → 秒杀活动」新建。"
           pagination={false}
           scroll={{ x: 1280 }}
           columns={[
@@ -235,16 +294,58 @@ export default function SeckillPage() {
       </Card>
 
       <Modal
-        title={editing ? `编辑秒杀 · ${editing.route_title}` : '编辑秒杀'}
-        open={Boolean(editing)}
-        onCancel={() => setEditing(null)}
+        title={creating ? '新建秒杀活动' : editing ? `编辑秒杀 · ${editing.route_title}` : '编辑秒杀'}
+        open={creating || Boolean(editing)}
+        onCancel={() => {
+          setCreating(false)
+          setEditing(null)
+        }}
         onOk={() => void submitEdit()}
         confirmLoading={saving}
         destroyOnClose
         width={620}
       >
         {actionError && <Alert type="error" showIcon message={actionError} style={{ marginBottom: 12 }} />}
-        <Form<EditValues> form={form} layout="vertical">
+        <Form<FormValues> form={form} layout="vertical">
+          {creating && (
+            <Space size={16} style={{ display: 'flex' }}>
+              <Form.Item
+                name="route_id"
+                label="线路"
+                rules={[{ required: true, message: '选线路' }]}
+                style={{ flex: 1 }}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder={
+                    routeOptions.length ? '选择在售线路' : routeOptionsError ? '线路列表加载失败' : '没有可选的在售线路'
+                  }
+                  options={routeOptions}
+                  notFoundContent={
+                    routeOptionsError ? (
+                      <Space direction="vertical" size={4}>
+                        <span>线路列表加载失败：{routeOptionsError}</span>
+                        <Button type="link" size="small" onClick={() => void loadRouteOptions()}>
+                          重试
+                        </Button>
+                      </Space>
+                    ) : (
+                      '本社暂无在售线路，请先到「线路管理」新建'
+                    )
+                  }
+                />
+              </Form.Item>
+              <Form.Item
+                name="travel_date"
+                label="出行日期"
+                rules={[{ required: true, message: '选日期' }]}
+                style={{ flex: 1 }}
+              >
+                <Input type="date" />
+              </Form.Item>
+            </Space>
+          )}
           <Form.Item name="seckill_title" label="活动名称" rules={[{ max: 60, message: '最多 60 字' }]}>
             <Input placeholder="如：周末秒杀专场" />
           </Form.Item>

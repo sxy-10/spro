@@ -54,6 +54,30 @@ export async function restoreSoldSeats(
   order: RowDataPacket
 ): Promise<boolean> {
   if (!order.product_id || !order.travel_date) return false;
+
+  // ---------- 秒杀单：名额记在 seckill_sold_seats，不在普通 sold_seats ----------
+  // 曾经这里先无条件减普通 sold_seats 并要求 affectedRows=1，秒杀单的 sold_seats 本来就是 0，
+  // 守卫直接把流程 return false，后面的 seckill_sold_seats 回补永远走不到（B 端场次页「已售」
+  // 减不下来、跟 Redis 剩余名额对不上）。秒杀单必须先回补自己的计数。
+  if (String(order.order_source) === 'SECKILL') {
+    const [seckill] = await conn.query<ResultSetHeader>(`UPDATE route_stock
+      SET seckill_sold_seats=GREATEST(0, seckill_sold_seats-?)
+      WHERE route_id=? AND travel_date=? AND seckill_sold_seats>=?`,
+      [order.traveler_count, order.product_id, order.travel_date, order.traveler_count]);
+    // 少数秒杀单同时锁过普通座位（is_stock_locked=1 的历史单），顺手回补；减不动不算失败
+    await conn.query<ResultSetHeader>(`UPDATE route_stock
+      SET sold_seats=sold_seats-?
+      WHERE route_id=? AND travel_date=? AND sold_seats>=?`,
+      [order.traveler_count, order.product_id, order.travel_date, order.traveler_count]);
+    if (seckill.affectedRows !== 1) {
+      console.warn(JSON.stringify({
+        level: 'warn', event: 'stock.restore_seckill_skipped',
+        order_no: order.order_no, route_id: String(order.product_id), travel_date: order.travel_date
+      }));
+    }
+    return seckill.affectedRows === 1;
+  }
+
   const [result] = await conn.query<ResultSetHeader>(`UPDATE route_stock
     SET sold_seats=sold_seats-?
     WHERE route_id=? AND travel_date=? AND sold_seats>=?`,
@@ -64,13 +88,6 @@ export async function restoreSoldSeats(
       order_no: order.order_no, route_id: String(order.product_id), travel_date: order.travel_date
     }));
     return false;
-  }
-  // 秒杀单还占着 seckill_sold_seats，退款必须同步减回；否则下次活动会少卖。
-  if (String(order.order_source) === 'SECKILL') {
-    await conn.query<ResultSetHeader>(`UPDATE route_stock
-      SET seckill_sold_seats=GREATEST(0, seckill_sold_seats-?)
-      WHERE route_id=? AND travel_date=?`,
-      [order.traveler_count, order.product_id, order.travel_date]);
   }
   return true;
 }

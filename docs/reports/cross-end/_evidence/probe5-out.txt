@@ -1,0 +1,2 @@
+tourist orders 0 [{"id":"3","status":"CREATED","src":"NORMAL","amt":"2899.00"}]
+platform/audits total 1 first {"product_id":"22","product_no":"prod_202","title":"黔东南侗寨 5 天 4 晚","destination":"黔东南","agency_name":"云南风旅行社","price":"2980.00","audit_status":"PENDING","audit_remark":null,"product_status":"DRAFT","submitted_at":"2026-11-20T09:51:10.000Z"}

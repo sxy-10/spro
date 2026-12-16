@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RowDataPacket } from 'mysql2/promise';
-import { secret } from '../api/core.js';
+import { maskMobile, secret } from '../api/core.js';
 import { pool } from '../db/connection.js';
 import { isCodeGranted, loadPermissions } from '../auth/rbac.js';
 import { readCachedUser } from '../auth/sessionCache.js';
@@ -132,7 +132,7 @@ async function authenticateToken(token: string): Promise<AuthOutcome> {
     ok: true,
     user: {
       id: String(userId),
-      phone: rows[0].phone,
+      phone: maskMobile(rows[0].phone) ?? '',
       role: rows[0].role,
       agency_id: rows[0].agency_id,
       roles: [],

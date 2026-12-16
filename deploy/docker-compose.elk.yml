@@ -1,0 +1,41 @@
+# 棒3 · ELK 日志中心（叠加在 docker-compose.yml 之上）
+#
+# 启动（需与主 compose 一起，复用其中的 elasticsearch:9200）：
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.elk.yml up -d elasticsearch logstash kibana
+#
+# 数据流：
+#   backend/logs/node.log（Node pino JSON）  ─┐
+#   java-web/logs/*.json.log（Logback JSON） ─┼─► Logstash（解析/标注 service/level）─► ES spro-logs-*
+#   java-web/logs/aop-audit.json.log         ─┘                                            └─► Kibana :5601
+#
+# 宿主机目录通过只读卷挂进 Logstash；首次使用前先让 Node / Java 各写几条日志，目录才会出现。
+services:
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.13.4
+    container_name: spro-logstash
+    environment:
+      LS_JAVA_OPTS: "-Xms256m -Xmx256m"
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      # 关闭 ECS 兼容模式，才能用 spro-logs-%{[service]}-%{+YYYY.MM.dd} 动态索引名
+      PIPELINE_ECS_COMPATIBILITY: disabled
+    volumes:
+      - ./elk/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+      - ../backend/logs:/var/log/spro/node:ro
+      - ../java-web/logs:/var/log/spro/java:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: unless-stopped
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.4
+    container_name: spro-kibana
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      I18N_LOCALE: zh-CN
+      SERVER_NAME: spro-kibana
+    ports:
+      - "127.0.0.1:5601:5601"
+    depends_on:
+      - logstash
+    restart: unless-stopped

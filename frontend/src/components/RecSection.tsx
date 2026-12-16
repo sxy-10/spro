@@ -1,7 +1,8 @@
 /**
  * S6 · T5 —— 端上「为你推荐」区块（J5 接缝的消费方）
  *
- * 数据：GET /v1/rec/home → { source, count, items: [{ itemId, title, coverUrl, score, reason }] }
+ * 数据：GET /v1/rec/home → { source, count, items: [{ itemId, title, coverUrl, score, reason, rank? }] }
+ * S5：source='hot' 且带 rank 时，封面左上角显示热榜名次（前三名高亮）；title 可覆盖区块标题。
  * 后端已经做了冷启动兜底（无画像返回热门 ≥10 条），所以这里只有两种状态：
  * 有数据就渲染，请求失败就整块不显示——推荐是加分项，不能因为它让探索页开天窗。
  *
@@ -20,6 +21,8 @@ export interface RecItem {
   coverUrl: string | null;
   score: number;
   reason: string;
+  /** S5：热门榜排名，从 1 开始；画像推荐项没有该字段 */
+  rank?: number;
 }
 
 interface RecHomeResponse {
@@ -33,9 +36,11 @@ interface RecSectionProps {
   onSelect?: (item: RecItem) => void;
   /** 最多展示几条，默认 6（横向滚动） */
   limit?: number;
+  /** 区块标题：首页热门区块传「热门推荐」，默认「为你推荐」 */
+  title?: string;
 }
 
-export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6 }) => {
+export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, title = '为你推荐' }) => {
   const [items, setItems] = useState<RecItem[]>([]);
   const [source, setSource] = useState<'profile' | 'hot'>('hot');
   const [loading, setLoading] = useState(true);
@@ -83,7 +88,7 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6 }) =
     return (
       <div className="rec-section" aria-busy="true">
         <div className="rec-section-head">
-          <span className="rec-title">为你推荐</span>
+          <span className="rec-title">{title}</span>
         </div>
         <div className="rec-track">
           {[0, 1, 2].map((index) => (
@@ -101,8 +106,8 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6 }) =
   return (
     <div className="rec-section" ref={section}>
       <div className="rec-section-head">
-        <span className="rec-title">为你推荐</span>
-        <span className="rec-reason-tag">{source === 'profile' ? '根据你的浏览与收藏' : '当前热门'}</span>
+        <span className="rec-title">{title}</span>
+        <span className="rec-reason-tag">{source === 'profile' ? '根据你的浏览与收藏' : '实时热门榜'}</span>
       </div>
       <div className="rec-track">
         {visible.map((item) => (
@@ -114,6 +119,15 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6 }) =
             title={`${item.title} · ${item.reason}`}
           >
             <div className="rec-cover">
+              {/* S5：热榜排名徽标（rank 由后端从 rec:hot 倒序编号，从 1 开始） */}
+              {item.rank ? (
+                <span
+                  className={`rec-rank-badge${item.rank <= 3 ? ' is-top' : ''}`}
+                  aria-label={`热门第 ${item.rank} 名`}
+                >
+                  {item.rank}
+                </span>
+              ) : null}
               {item.coverUrl ? (
                 <img src={item.coverUrl} alt="" loading="lazy" decoding="async" />
               ) : (

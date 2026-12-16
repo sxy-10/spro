@@ -1,0 +1,8 @@
+platform/orders 200 total 12 first {"id":"12","order_id":"12","order_no":"SO2026111105","agency_name":"四川山水行旅行社","route_title":"云南大理 5 天 4 晚","people_count":2,"amount":"5600.00","order_source":"NORMAL","unit_price_rmb":null,"status":"PENDING","contact_name":"孙*","contact_phone":"135****0917","travel_date":"2026-11-29T00:00:00.000Z","created_at":"2026-11-17T09:51:11.000Z","paid_at":null}
+platform/orders SECKILL count 0 []
+unread {"unread_count":0}
+notifications 200 
+system-meta audit_logs 200 50
+admin/seckill/sessions first {"route_id":"2","travel_date":"2026-12-15","total_seats":30,"sold_seats":0,"remaining_seats":30,"price":"299.00","status":"not_started"}
+C seckill/sessions route 2 200 [{"route_id":"2","travel_date":"2026-12-15","total_seats":30,"sold_seats":0,"remaining_seats":30,"price":"299.00","status":"not_started"}]
+platform/ai-service llm {"provider":"deepseek","base_url":"https://api.deepseek.com","model":"deepseek-flash","key_configured":true,"enabled":true}

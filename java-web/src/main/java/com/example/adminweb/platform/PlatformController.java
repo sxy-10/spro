@@ -132,7 +132,7 @@ public class PlatformController {
 
     /** 新建后台账号：走 RBAC（POST /v1/admin/users，权限码 system:user:add）。 */
     public record CreateUserBody(String mobile, String password, String nickname,
-                                 java.util.List<String> roleIds) {
+                                 String agencyId, java.util.List<String> roleIds) {
     }
 
     @PostMapping("/api/platform/users")
@@ -141,6 +141,8 @@ public class PlatformController {
         payload.put("mobile", body.mobile());
         payload.put("password", body.password());
         putIfPresent(payload, "nickname", body.nickname());
+        // 后台账号必须归属机构（Node 侧 DDL 有 CHECK）；不传则 Node 默认挂平台运营中心
+        putIfPresent(payload, "agency_id", body.agencyId());
         payload.put("role_ids", body.roleIds());
         return ApiResult.ok(node.post("/v1/admin/users", payload, Sessions.requireToken(request)));
     }
@@ -223,6 +225,37 @@ public class PlatformController {
     @GetMapping("/api/platform/refunds")
     public ApiResult<JsonNode> refunds(HttpServletRequest request) {
         return ApiResult.ok(node.get("/v1/platform/refunds", Sessions.requireToken(request)));
+    }
+
+    /**
+     * 待审批退款（C 端已申请、卡在 REFUNDING 的订单，全平台口径）。
+     * 与 B 端商家审批共用 Node 的 listRefundRequests 口径，P 端只看全量。
+     */
+    @GetMapping("/api/platform/refunds/pending")
+    public ApiResult<JsonNode> pendingRefunds(HttpServletRequest request) {
+        return ApiResult.ok(node.get("/v1/platform/refunds/pending", Sessions.requireToken(request)));
+    }
+
+    public record RefundReviewBody(String remark) {
+    }
+
+    /**
+     * P 端审批退款：approve / reject 共用 Node 的 refundReview（库存回补、payment_record、
+     * 审计在同一事务内），BFF 只转发 remark 与 token。
+     */
+    @PostMapping("/api/platform/refunds/{id}/{action}")
+    public ApiResult<JsonNode> reviewRefund(@PathVariable String id, @PathVariable String action,
+                                            @RequestBody(required = false) RefundReviewBody body,
+                                            HttpServletRequest request) {
+        if (!"approve".equals(action) && !"reject".equals(action)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未知的退款动作：" + action);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (body != null) {
+            putIfPresent(payload, "remark", body.remark());
+        }
+        return ApiResult.ok(node.post("/v1/platform/refunds/" + numeric(id) + "/" + action, payload,
+                Sessions.requireToken(request)));
     }
 
     /* ==================== 数据分析中心 ==================== */

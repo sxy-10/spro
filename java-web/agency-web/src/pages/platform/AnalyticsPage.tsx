@@ -4,6 +4,7 @@ import { ReloadOutlined } from '@ant-design/icons'
 import { api, ApiError } from '../../lib/http'
 import type { AnalyticsData } from '../../lib/types'
 import PlatformTrendChart from '../../components/PlatformTrendChart'
+import D3OrderCalendar from '../../components/D3OrderCalendar'
 import { DataTable, PageHeader } from '../../components/common'
 
 const { Text } = Typography
@@ -125,6 +126,11 @@ export default function AnalyticsPage() {
 
           <Card title={`近 ${data.days} 天订单与成交额趋势（口径同订单监督页）`}>
             <PlatformTrendChart data={data.trend} />
+          </Card>
+
+          {/* d3 原生 SVG 绘制的日历热力图：按周列 / 按星期行，颜色深浅表示当日订单笔数 */}
+          <Card title="订单日历热力图（d3 绘制，按周 × 星期排列）" size="small">
+            <D3OrderCalendar data={data.trend} />
           </Card>
 
           <Row gutter={[16, 16]}>

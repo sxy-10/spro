@@ -11,9 +11,23 @@ REM  lines like the JAR lookup below. Do NOT add chcp 65001 either.
 REM ============================================================
 
 REM Java BFF calls Node internal APIs (dashboard pre-agg / timers) with an
-REM HMAC key. It MUST equal backend\.env INTERNAL_API_SECRET, otherwise the
-REM big screen reports "backend unavailable" (HTTP 503).
-set "INTERNAL_API_SECRET=285bdc01a3099525e1526205c06e142161c02ad5a6a4db18a98480de4524d696"
+REM HMAC key. It MUST equal backend\.env INTERNAL_API_SECRET (>=32 chars).
+REM The secret is NOT hardcoded here anymore (gitleaks: committed secret).
+REM It is read from backend\.env at launch; the same value is inherited by the
+REM Node and Java child processes below. When the file is missing the key stays
+REM empty and the big screen reports "backend unavailable" (HTTP 503) - which
+REM is the intended fail-closed behaviour, not a script bug.
+set "INTERNAL_API_SECRET="
+REM Use the relative path (repo path may contain non-ASCII chars; findstr
+REM inside for /f breaks on %~dp0 with Chinese characters). We already cd'd here.
+if exist "backend\.env" (
+  for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"INTERNAL_API_SECRET=" backend\.env`) do set "%%a=%%b"
+  if not defined FIELD_ENCRYPTION_KEY for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"FIELD_ENCRYPTION_KEY=" backend\.env`) do set "%%a=%%b"
+)
+if not defined INTERNAL_API_SECRET (
+  echo [WARN] INTERNAL_API_SECRET not found in backend\.env.
+  echo        Internal APIs ^(timers / dashboard pre-agg^) will return 503.
+)
 
 echo ============================================================
 echo  Travel Agent - demo launcher
@@ -74,6 +88,11 @@ start "java-bff :8080" cmd /k "cd /d %~dp0java-web && java -jar target\%JAR%"
 goto bff_ready
 :bff_already_running
 echo     already running, skip.
+REM A running BFF keeps serving the jar it was launched from. If Java sources or
+REM the SPA bundle changed after that jar was built, new controllers are simply
+REM absent and the browser gets 404 "interface or resource does not exist" on
+REM pages whose BFF endpoint was added later. Warn instead of failing silently.
+call :check_stale_jar
 :bff_ready
 REM Spring Boot cold start takes ~12s; the old fixed 8s wait always raced.
 call :wait_http http://127.0.0.1:8080/ 90 "Java BFF :8080"
@@ -119,3 +138,20 @@ exit /b 0
 :wait_http_slow
 echo     [WARN] %~3 not responding within %~2s; the page will auto-retry.
 exit /b 1
+
+REM ============================================================
+REM :check_stale_jar
+REM Compares the newest java-web\src\**\*.java with the jar's timestamp.
+REM Powershell is used instead of cmd's date parsing because the latter depends
+REM on the machine locale (zh-CN renders dates that "if %A% GTR %B%" cannot compare).
+REM ============================================================
+:check_stale_jar
+set "STALE="
+for /f "usebackq delims=" %%f in (`powershell -NoProfile -Command "$j=(Get-ChildItem 'java-web\target\admin-web-*.jar' | Select-Object -First 1).LastWriteTime; $s=(Get-ChildItem 'java-web\src' -Recurse -Filter *.java | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime; if ($s -gt $j) { 'stale' } else { 'fresh' }"`) do set "STALE=%%f"
+if /i "%STALE%"=="stale" (
+  echo     [WARN] Java sources are NEWER than target\%JAR%.
+  echo            The running BFF was launched from that older jar: endpoints added
+  echo            after the build are missing and return 404. Rebuild then restart:
+  echo              stop the 8080 window, cd java-web, mvnw.cmd -o -DskipTests package
+)
+exit /b 0

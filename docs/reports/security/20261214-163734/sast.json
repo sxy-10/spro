@@ -1,0 +1,6 @@
+﻿{
+    "status":  "BLOCKED",
+    "category":  "SAST",
+    "generatedAt":  "2026-12-14T08:37:42.4674492Z",
+    "reason":  "semgrep is not installed and Docker engine is unavailable"
+}

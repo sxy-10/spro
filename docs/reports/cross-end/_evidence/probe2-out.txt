@@ -1,0 +1,7 @@
+review 9102 200 {"code":0,"message":"ok","data":null,"trace_id":"99c873ba-c9e9-4cea-af96-f844e813f878"}
+review post 999999 (无权限码/非法单) 400 参数为空、格式错误或超出允许范围 10001
+/v1/search/status 200 0 ok
+/v1/search/hot 404 20016 接口不存在
+/v1/search/hot-words 200 0 ok
+POST /v1/ai/chat 400 10001 参数为空、格式错误或超出允许范围 null
+GET /v1/platform/audits super 200 0 {"list":[{"product_id":"22","product_no":"prod_202","title":"黔东南侗寨 5 天 4 晚","destination":"黔东南","agency_name":"云南风旅行社","price":"2980.00","audit_status":"PENDING

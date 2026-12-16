@@ -11,6 +11,7 @@
  */
 
 import { logger } from '../lib/logger.js';
+import { configuredHosts, externalHttpsUrl } from '../lib/outboundUrl.js';
 
 export type AlertLevel = 'INFO' | 'WARN' | 'ERROR';
 
@@ -115,7 +116,11 @@ export class SyncAlerter {
         ].filter(Boolean).join('\n')
       }
     };
-    const response = await fetch(this.webhookUrl, {
+    const endpoint = externalHttpsUrl(this.webhookUrl, [
+      'qyapi.weixin.qq.com', 'oapi.dingtalk.com', ...configuredHosts(process.env.SEARCH_WEBHOOK_ALLOWED_HOSTS)
+    ]);
+    const response = await fetch(endpoint.toString(), {
+      redirect: 'error',
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

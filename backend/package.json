@@ -8,12 +8,17 @@
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "test": "tsx --test --test-force-exit src/api/api.test.ts src/api/internalRouter.test.ts src/api/orderState.test.ts src/agent/tools/tools.test.ts && tsx --test --test-force-exit src/api/orderPayment.test.ts",
-    "test:search": "tsx --test --test-force-exit src/search/search.test.ts src/search/integration.test.ts src/search/e2eScenarios.test.ts src/search/quality.test.ts",
+    "test:search": "tsx --test --test-force-exit src/search/search.test.ts src/search/integration.test.ts src/search/e2eScenarios.test.ts src/search/quality.test.ts && tsx --test --test-force-exit src/rec/recHot.test.ts",
+    "test:rec": "tsx --test --test-force-exit src/rec/recHot.test.ts",
     "test:rbac": "tsx --test --test-force-exit src/auth/rbac.test.ts",
     "test:auth": "tsx --test --test-force-exit src/auth/auth.test.ts",
     "e2e:rbac": "tsx src/api/rbacRouter.e2e.ts",
     "db:check": "tsx src/db/preflight.ts",
-    "mq:replay": "tsx scripts/mq-replay.ts"
+    "mq:replay": "tsx scripts/mq-replay.ts",
+    "binlog:recover": "tsx scripts/binlog-recover.ts",
+    "binlog:subscribe": "tsx scripts/binlog-subscribe.ts",
+    "test:binlog": "tsx --test --test-force-exit src/binlog/binlog.test.ts",
+    "test:integration": "node --test scripts/test/integration.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -43,7 +43,7 @@ beforeEach(async () => {
 
 test('fetchJson：上游不响应时按超时返回 TOOL_TIMEOUT，并重试 3 次', async () => {
   const never = () => new Promise(() => {}) as any;
-  const result = await fetchJson('https://example.invalid/slow', {
+  const result = await fetchJson('https://restapi.amap.com/slow', {
     fetchImpl: never,
     timeoutMs: 30,
     retries: TOOL_MAX_RETRIES,
@@ -55,6 +55,20 @@ test('fetchJson：上游不响应时按超时返回 TOOL_TIMEOUT，并重试 3 �
   assert.ok(result.latencyMs >= 30);
 });
 
+test('高德工具拒绝非白名单主机，且禁止跟随跳转', async () => {
+  let requests = 0;
+  const fetchImpl: typeof fetch = async (_input, options) => {
+    requests++;
+    assert.equal(options?.redirect, 'error');
+    return new Response('{}', { status: 200 });
+  };
+  const blocked = await fetchJson('https://example.invalid/place', { fetchImpl });
+  assert.equal(blocked.attempts, 0);
+  assert.equal(requests, 0);
+  await fetchJson('https://restapi.amap.com/v3/place/text', { fetchImpl });
+  assert.equal(requests, 1);
+});
+
 test('fetchJson：5xx 由重试救回，成功时返回数据与真实尝试次数', async () => {
   let calls = 0;
   const flaky = async () => {
@@ -62,7 +76,7 @@ test('fetchJson：5xx 由重试救回，成功时返回数据与真实尝试次�
     if (calls < 3) return { ok: false, status: 503, json: async () => ({}) } as any;
     return okJson({ hello: 'world' }) as any;
   };
-  const result = await fetchJson('https://example.invalid/flaky', {
+  const result = await fetchJson('https://restapi.amap.com/flaky', {
     fetchImpl: flaky, timeoutMs: 100, retries: 3, retryDelayMs: 1
   });
   assert.equal(result.error, null);
@@ -71,7 +85,7 @@ test('fetchJson：5xx 由重试救回，成功时返回数据与真实尝试次�
 });
 
 test('fetchJson：4xx 不重试，429 归类为额度错误', async () => {
-  const notFound = await fetchJson('https://example.invalid/404', {
+  const notFound = await fetchJson('https://restapi.amap.com/404', {
     fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({}) }) as any,
     timeoutMs: 100, retries: 3, retryDelayMs: 1
   });
@@ -79,7 +93,7 @@ test('fetchJson：4xx 不重试，429 归类为额度错误', async () => {
   assert.equal(notFound.error?.code, 'TOOL_UNAVAILABLE');
   assert.equal(notFound.error?.status, 404);
 
-  const throttled = await fetchJson('https://example.invalid/429', {
+  const throttled = await fetchJson('https://restapi.amap.com/429', {
     fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({}) }) as any,
     timeoutMs: 100, retries: 3, retryDelayMs: 1
   });
