@@ -5,12 +5,14 @@ import { cleanupExpiredRateLimits } from './api/core.js';
 import { reconcileSeckillStock, warmUpAllSeckillStock } from './api/stockCache.js';
 import { expireUnpaidOrders } from './api/stock.js';
 import { startSeckillConsumer, getQueueStats } from './mq/consumer.js';
+import { startAutoscaler, stopAutoscaler } from './mq/autoscaler.js';
 import { startImNotifyConsumer, stopImNotifyConsumer } from './mq/imNotifyConsumer.js';
 import { disconnectKafkaProducer, ensureKafkaTopics } from './mq/kafka.js';
 import { waitForRedis } from './db/redis.js';
 import { attachWs } from './im/wsServer.js';
 import { startPresenceJanitor } from './im/presence.js';
 import { logEvent } from './im/protocol.js';
+import { startFanoutSubscriber } from './im/fanout.js';
 import { warmCache } from './db/warmup.js';
 import { fieldKey } from './lib/fieldCrypto.js';
 // S3 / rlzn：ES 全文搜索客户端与同步 worker
@@ -64,6 +66,9 @@ void (async () => {
 const server = createServer(app);
 const wsServer = attachWs(server);
 
+// 跨实例消息广播：订阅 Redis fanout 频道（内部等 Redis ready）
+const stopFanout = startFanoutSubscriber();
+
 server.listen(Number(process.env.PORT) || 3001, () => {
   console.log('Travel Agent API started');
   logEvent('im.ws.listening', {
@@ -84,6 +89,8 @@ void ensureKafkaTopics().catch((error: unknown) => {
 });
 
 const stopSeckillConsumer = startSeckillConsumer();
+// 消费者自动扩容（板块9(4)）：基线消费者常驻，这里在其上按 lag 弹性增减
+const stopAutoscalerFn = startAutoscaler();
 // IM 离线通知消费者（组员3 · 第 3 棒）：读 im:notify，离线参与者 INCR im:offline:{uid}
 startImNotifyConsumer();
 // 在线状态清理：清掉"进程被 kill 后遗留在 im:online:set 里"的僵尸用户
@@ -164,6 +171,8 @@ void warmCache().catch((error: unknown) => {
 
 server.on('close', () => {
   searchSync.stop();
+  stopFanout();
+  stopAutoscalerFn();
   stopSeckillConsumer();
   stopImNotifyConsumer();
   stopPresenceJanitor();
