@@ -84,5 +84,8 @@ frontend/android/
 # 本地数据库备份（含真实业务数据，绝不入库）
 backups/
 
+# Java BFF 运行时日志（可能含请求体与用户数据）
+java-web/logs/
+
 # 业务逻辑梳理文档（个人整理，团队约定不跟踪）
 docs/业务逻辑/

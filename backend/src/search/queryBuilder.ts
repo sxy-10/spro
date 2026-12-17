@@ -21,10 +21,12 @@
 export interface SearchParams {
   /** 搜索词（必填，但允许空串=热门推荐） */
   keyword: string;
-  /** 页码，从 1 开始 */
+  /** 页码，从 1 开始（仅 from/size 模式使用；游标模式忽略） */
   page: number;
   /** 每页条数，1-100 */
   size: number;
+  /** search_after 游标：上一页最后一条的 sort 值。传入后走游标分页，不再计算 from */
+  searchAfter?: unknown[];
   /** 来源类型过滤：route / poi / big，逗号分隔 */
   kinds?: string[];
   /** 城市过滤（精确，keyword） */
@@ -59,12 +61,16 @@ export function sanitizeKeyword(raw: string): string {
     .replace(/([+\-&|!(){}[\]^"~*?:\\/])/g, '\\$1');
 }
 
-/** 排序映射：走 keyword 子字段，避免 text 字段 "Fielddata is disabled" 报错 */
+/**
+ * 排序映射：走 keyword 子字段，避免 text 字段 "Fielddata is disabled" 报错。
+ * search_after 深分页要求排序值全局唯一且稳定，因此每种排序末尾都追加 `id`（keyword，doc_values 默认开启，
+ * 可直接排序）——它是业务主键（route:{id}/poi:{id}），不会重复；否则仅靠 _score/price 撞值时翻页会漏条目。
+ */
 const SORT_MAP: Record<NonNullable<SearchParams['sort']>, unknown[]> = {
-  relevance: ['_score', { price: 'asc' }],
-  price_asc: [{ price: 'asc' }, '_score'],
-  price_desc: [{ price: 'desc' }, '_score'],
-  title_asc: [{ 'title.keyword': 'asc' }, '_score']
+  relevance: ['_score', { price: 'asc' }, { id: 'asc' }],
+  price_asc: [{ price: 'asc' }, '_score', { id: 'asc' }],
+  price_desc: [{ price: 'desc' }, '_score', { id: 'asc' }],
+  title_asc: [{ 'title.keyword': 'asc' }, '_score', { id: 'asc' }]
 };
 
 function buildFilterClauses(params: SearchParams): Array<Record<string, unknown>> {
@@ -145,7 +151,6 @@ export function buildSearchDsl(params: SearchParams, indexName: string): Record<
     : query;
 
   const dsl: Record<string, unknown> = {
-    from: (params.page - 1) * params.size,
     size: params.size,
     query: filteredQuery,
     highlight: {
@@ -163,6 +168,16 @@ export function buildSearchDsl(params: SearchParams, indexName: string): Record<
     sort: SORT_MAP[params.sort ?? 'relevance'],
     track_total_hits: true
   };
+
+  // 深分页两条路互斥：
+  //   - 传了 searchAfter（游标）：不写 from，改带 search_after，规避 max_result_window=10000 上限；
+  //   - 否则（页码）：from=(page-1)*size，保留跳页能力。
+  // ES 规定 search_after 与 from 不能共存（from>0 时报错），所以这里严格二选一。
+  if (params.searchAfter && params.searchAfter.length > 0) {
+    dsl.search_after = params.searchAfter;
+  } else {
+    dsl.from = (params.page - 1) * params.size;
+  }
 
   if (params.explain) dsl.explain = true;
   // 索引名带上，便于日志定位（ES 不会拒绝这个字段）

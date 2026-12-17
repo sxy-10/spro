@@ -13,6 +13,8 @@ WORKDIR /build
 
 # 先只复制 pom，利用层缓存预下载 Maven 依赖
 COPY java-web/pom.xml ./
+# 国内网络直连 Maven Central 易截断，构建走阿里云镜像
+COPY deploy/maven-settings.xml /root/.m2/settings.xml
 
 # frontend-maven-plugin 需要 agency-web 源码；先复制清单让依赖解析稳定
 COPY java-web/agency-web/package.json java-web/agency-web/package-lock.json ./agency-web/
@@ -37,7 +39,7 @@ COPY --from=build /build/target/admin-web-*.jar /app/app.jar
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=40s --retries=5 \
-  CMD wget -q --spider http://127.0.0.1:8080/actuator/health 2>/dev/null || exit 1
+  CMD wget -q --spider http://127.0.0.1:8080/api/ping 2>/dev/null || exit 1
 
 # 环境变量由 compose 注入：NODE_BASE_URL / REDIS_HOST / INTERNAL_API_SECRET 等
 # application.yml 已用 ${VAR:default} 占位，容器网络内用服务名覆盖默认值

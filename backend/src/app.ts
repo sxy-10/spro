@@ -18,6 +18,7 @@ import { eventsRouter } from './api/eventsRouter.js';
 import { recRouter } from './api/recRouter.js';
 import { auditRouter } from './api/auditRouter.js';
 import { searchRouter } from './api/searchRouter.js';
+import { uploadChunkRouter } from './api/uploadChunkRouter.js';
 import { requestLoggingMiddleware } from './api/requestLogging.js';
 
 export const app = express();
@@ -59,7 +60,9 @@ app.use(express.json({ limit: '64kb', strict: true }));
 app.use((req, _res, next) => {
   // S1：智能体附件上传走 multipart，不能按 JSON 拦截；由路由内的 raw 解析器处理。
   const isAiAttachmentUpload = req.method === 'POST' && /^\/v1\/ai\/attachments\/?$/.test(req.path);
-  if (['POST','PUT','PATCH'].includes(req.method) && !req.is('application/json') && !isAiAttachmentUpload) {
+  // 棒5/板块7：分片上传的单片走 application/octet-stream，同样要绕过 JSON 强制校验。
+  const isChunkUpload = req.method === 'PUT' && /^\/v1\/upload\/[^/]+\/chunk\/\d+\/?$/.test(req.path);
+  if (['POST','PUT','PATCH'].includes(req.method) && !req.is('application/json') && !isAiAttachmentUpload && !isChunkUpload) {
     next(new ApiError(400,10001,'请求必须使用 application/json')); return;
   }
   if (Object.keys(req.query).some(k => /token|api[_-]?key/i.test(k))) {
@@ -104,6 +107,8 @@ app.use('/v1', statsRouter);
 app.use('/v1', auditRouter);
 // S3 / rlzn：全文搜索 API（ES + 数据同步 + 搜索三件套的服务端）
 app.use('/v1/search', searchRouter);
+// 棒5 / 板块7：文件分片上传（init/chunk/status/complete），C 端直连
+app.use('/v1/upload', uploadChunkRouter);
 app.use('/internal', internalRouter);
 app.use((_req, _res, next) => next(new ApiError(404,20016,'接口不存在')));
 app.use(errors);

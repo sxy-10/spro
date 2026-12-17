@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { API_BASE_URL } from '../lib/config';
-import { getAccessToken } from '../lib/session';
-import { renewToken } from '../lib/http';
+import { uploadInChunks } from '../lib/chunkUpload';
 import { Icon } from './Icon';
 
 interface FileItem {
@@ -25,37 +23,9 @@ const fileTypes: Record<string,string> = {
   jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', webp:'image/webp', pdf:'application/pdf', txt:'text/plain'
 };
 
-function upload(file:File, progress:(n:number)=>void, signal:AbortSignal, retry=true):Promise<string> {
-  return new Promise((resolve,reject)=>{
-    if(signal.aborted) { reject(new Error('上传已取消')); return; }
-    const token=getAccessToken();
-    if (!token) { reject(new Error('登录后可上传附件')); return; }
-    const xhr=new XMLHttpRequest();
-    const cancel=()=>xhr.abort();
-    signal.addEventListener('abort',cancel,{once:true});
-    const form=new FormData();
-    form.append('files',file);
-    xhr.open('POST',`${API_BASE_URL}/ai/attachments`);
-    xhr.setRequestHeader('Authorization',`Bearer ${token}`);
-    xhr.responseType='json';
-    xhr.timeout=30000;
-    xhr.upload.onprogress=event=>{if(event.lengthComputable)progress(Math.round(event.loaded/event.total*100));};
-    xhr.onloadend=()=>signal.removeEventListener('abort',cancel);
-    xhr.onload=()=>{
-      const result=xhr.response;
-      const id=result?.data?.attachments?.[0]?.attachment_id;
-      if(xhr.status===201 && id) resolve(id);
-      else if(xhr.status===401 && retry) {
-        void renewToken().then(renewed => {
-          if(renewed) return upload(file, progress, signal, false);
-          throw new Error('登录已过期，请重新登录后再上传。');
-        }).then(resolve,reject);
-      }
-      else reject(new Error(result?.message || '附件上传失败'));
-    };
-    xhr.onerror=xhr.ontimeout=xhr.onabort=()=>reject(new Error('附件上传中断'));
-    xhr.send(form);
-  });
+/** 分片上传包装：返回 attachment_id，进度与取消透传给工具函数。 */
+function upload(file:File, progress:(n:number)=>void, signal:AbortSignal):Promise<string> {
+  return uploadInChunks(file, { onProgress: progress, signal }).then(result => result.attachment_id);
 }
 
 interface Props {
@@ -106,8 +76,8 @@ export function ChatComposer({value,setValue,loading,loggedIn,onStop,onSend,onOp
         ? new File([file],file.name,{type,lastModified:file.lastModified}) : file;
     });
     if (incoming.length+files.length>3) {setFeedback('最多添加 3 个附件');return;}
-    if (incoming.some(file=>!Object.values(fileTypes).includes(file.type) || file.size>5*1024*1024 || !file.size)) {
-      setFeedback('请选择不超过 5 MB 的 JPG、PNG、WebP、PDF 或 TXT');return;
+    if (incoming.some(file=>!Object.values(fileTypes).includes(file.type) || file.size>100*1024*1024 || !file.size)) {
+      setFeedback('请选择不超过 100 MB 的 JPG、PNG、WebP、PDF 或 TXT');return;
     }
     const next=incoming.map(file=>({key:crypto.randomUUID(),file,progress:0}));
     setFeedback('');

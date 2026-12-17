@@ -32,7 +32,11 @@ export function search(query: SearchQuery): Promise<SearchResult> {
         min_price: query.minPrice,
         max_price: query.maxPrice,
         sort: query.sort,
-        explain: query.explain ? 'true' : undefined
+        explain: query.explain ? 'true' : undefined,
+        // 后端 schema 收字符串；qs 只接受 string/number，数组需 stringify
+        search_after: query.searchAfter && query.searchAfter.length > 0
+          ? JSON.stringify(query.searchAfter)
+          : undefined
       })
   )
 }

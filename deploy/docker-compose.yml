@@ -1,3 +1,26 @@
+x-kafka-common: &kafka-common
+  image: apache/kafka:3.9.1
+  environment: &kafka-env
+    KAFKA_PROCESS_ROLES: broker,controller
+    KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:29093,PLAINTEXT_HOST://:9092
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+    KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+    KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093,2@kafka-2:29093,3@kafka-3:29093
+    KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+    KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+    KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+    KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+  healthcheck: &kafka-healthcheck
+    test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+    interval: 10s
+    timeout: 5s
+    retries: 30
+    start_period: 30s
+  restart: unless-stopped
+
 services:
   mysql:
     image: mysql:8.4
@@ -47,6 +70,8 @@ services:
       - ../database/23_notification.sql:/docker-entrypoint-initdb.d/23_notification.sql:ro
       - ../database/24_chat_attachment.sql:/docker-entrypoint-initdb.d/24_chat_attachment.sql:ro
       - ../database/41_sensitive_fields.sql:/docker-entrypoint-initdb.d/41_sensitive_fields.sql:ro
+      # 棒5 / 板块7：分块上传会话与分片记录（秒传/断点续传/乱序重组）
+      - ../database/42_chunk_upload.sql:/docker-entrypoint-initdb.d/42_chunk_upload.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\""]
       interval: 5s
@@ -69,34 +94,42 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # 棒5 / 板块9(1)：3 broker KRaft 集群。单机演示，生产须跨物理机/可用区。
+  # 内部 PLAINTEXT 29092（容器 namespace 隔离，各节点同名不冲突）；
+  # PLAINTEXT_HOST 宿主端口 kafka→9092 / kafka-2→9093 / kafka-3→9094。
+  # 保留 service 名 kafka 给 broker-1：下游写死的 kafka:29092 引用无需改动。
   kafka:
-    image: apache/kafka:3.9.1
+    <<: *kafka-common
     environment:
+      <<: *kafka-env
       KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:29093,PLAINTEXT_HOST://:9092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
     ports:
       - "127.0.0.1:9092:9092"
     volumes:
-      - kafka_data:/var/lib/kafka/data
-    healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 5s
-      retries: 30
-      start_period: 30s
-    restart: unless-stopped
+      - kafka_data_1:/var/lib/kafka/data
+
+  kafka-2:
+    <<: *kafka-common
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:29092,PLAINTEXT_HOST://localhost:9093
+    ports:
+      - "127.0.0.1:9093:9092"
+    volumes:
+      - kafka_data_2:/var/lib/kafka/data
+
+  kafka-3:
+    <<: *kafka-common
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:29092,PLAINTEXT_HOST://localhost:9094
+    ports:
+      - "127.0.0.1:9094:9092"
+    volumes:
+      - kafka_data_3:/var/lib/kafka/data
 
   # S3 / rlzn：Elasticsearch 8.x + IK 中文分词插件。
   # IK 插件通过启动脚本幂等安装（镜像重建后自动重装）；单机开发副本数=0。
@@ -145,6 +178,12 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092,kafka-2:29092,kafka-3:29092
     entrypoint: ["/bin/bash", "/scripts/init-topics.sh"]
     volumes:
       - ./kafka/init-topics.sh:/scripts/init-topics.sh:ro
@@ -154,4 +193,7 @@ volumes:
   mysql_data:
   redis_data:
   kafka_data:
+  kafka_data_1:
+  kafka_data_2:
+  kafka_data_3:
   es_data:

@@ -70,6 +70,31 @@ test('T3-c: 高亮 + 聚合 + 分页 + 排序', () => {
   assert.deepEqual(dsl.sort[0], '_score');
 });
 
+test('板块8(2): search_after 游标分页——无 from、带 cursor、tiebreaker 唯一', () => {
+  const after = [0.82, 188, 'route:123'];
+  const dsl = buildSearchDsl(
+    { ...baseParams, page: 500, searchAfter: after },
+    'travel_search_v1'
+  ) as Record<string, any>;
+  // 游标模式：不写 from（即便 page 很大），杜绝 max_result_window=10000 报错
+  assert.equal('from' in dsl, false, '游标模式不得出现 from');
+  assert.deepEqual(dsl.search_after, after, '应原样透传游标');
+  // 每种排序末尾都要有 id 作唯一 tiebreaker，否则同分/同价翻页会漏条目
+  assert.deepEqual(dsl.sort[dsl.sort.length - 1], { id: 'asc' }, 'sort 末尾必须是 id 唯一键');
+  // 四种排序都要带 tiebreaker
+  for (const sort of ['relevance', 'price_asc', 'price_desc', 'title_asc'] as const) {
+    const one = buildSearchDsl({ ...baseParams, sort, searchAfter: after }, 'travel_search_v1') as Record<string, any>;
+    assert.deepEqual(one.sort[one.sort.length - 1], { id: 'asc' }, `${sort} 排序缺 id tiebreaker`);
+    assert.equal('from' in one, false, `${sort} 游标模式不应有 from`);
+  }
+});
+
+test('板块8(2): 无游标时回落 from/size 传统分页', () => {
+  const dsl = buildSearchDsl({ ...baseParams, page: 3, size: 15 }, 'travel_search_v1') as Record<string, any>;
+  assert.equal(dsl.from, 30, '无游标应保持 from=(page-1)*size');
+  assert.equal('search_after' in dsl, false, '无游标不应出现 search_after');
+});
+
 test('T3-c: 空关键词回落 match_all（热门推荐）', () => {
   const dsl = buildSearchDsl({ ...baseParams, keyword: '' }, 'travel_search_v1') as Record<string, any>;
   assert.deepEqual(dsl.query, { match_all: {} });

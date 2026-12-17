@@ -15,31 +15,59 @@ export const SECKILL_DLT_TOPIC = 'seckill.dlt';
 export const RECOMMENDATION_EVENTS_TOPIC = 'rec.events';
 export const SECKILL_GROUP = process.env.SECKILL_GROUP ?? 'seckill-worker';
 
+/**
+ * 棒5 / 板块9(1)：topic 副本因子。
+ * 集群环境默认 3（配合 init-topics.sh 的 min.insync.replicas=2 + 生产者 acks=-1）。
+ * 本机单 broker 开发时设 KAFKA_TOPIC_REPLICATION_FACTOR=1 兜底。
+ */
+export const TOPIC_REPLICATION_FACTOR = Number(process.env.KAFKA_TOPIC_REPLICATION_FACTOR ?? 3);
+
+/**
+ * min.insync.replicas：与副本因子配套，集群 ISR 至少 2 副本才确认写入。
+ * 约束：必须 <= 副本因子；本机单 broker（副本=1）时强制降到 1，否则写入全失败。
+ */
+export const TOPIC_MIN_INSYNC_REPLICAS = Math.min(
+  Number(process.env.KAFKA_TOPIC_MIN_ISR ?? 2),
+  TOPIC_REPLICATION_FACTOR,
+);
+
 /** 与 deploy/kafka/init-topics.sh 保持一致；Zip 启动后由 Node 再做一次幂等兜底。 */
 export const MANAGED_TOPICS: ITopicConfig[] = [
   {
     topic: SECKILL_TOPIC,
     numPartitions: 4,
-    replicationFactor: 1,
-    configEntries: [{ name: 'retention.ms', value: '604800000' }],
+    replicationFactor: TOPIC_REPLICATION_FACTOR,
+    configEntries: [
+      { name: 'min.insync.replicas', value: String(TOPIC_MIN_INSYNC_REPLICAS) },
+      { name: 'retention.ms', value: '604800000' },
+    ],
   },
   {
     topic: SECKILL_RETRY_TOPIC,
     numPartitions: 4,
-    replicationFactor: 1,
-    configEntries: [{ name: 'retention.ms', value: '604800000' }],
+    replicationFactor: TOPIC_REPLICATION_FACTOR,
+    configEntries: [
+      { name: 'min.insync.replicas', value: String(TOPIC_MIN_INSYNC_REPLICAS) },
+      { name: 'retention.ms', value: '604800000' },
+    ],
   },
   {
     topic: SECKILL_DLT_TOPIC,
     numPartitions: 4,
-    replicationFactor: 1,
-    configEntries: [{ name: 'retention.ms', value: '2592000000' }],
+    replicationFactor: TOPIC_REPLICATION_FACTOR,
+    configEntries: [
+      { name: 'min.insync.replicas', value: String(TOPIC_MIN_INSYNC_REPLICAS) },
+      { name: 'retention.ms', value: '2592000000' },
+    ],
   },
   {
     topic: RECOMMENDATION_EVENTS_TOPIC,
     numPartitions: 4,
-    replicationFactor: 1,
-    configEntries: [{ name: 'retention.ms', value: '604800000' }],
+    replicationFactor: TOPIC_REPLICATION_FACTOR,
+    configEntries: [
+      { name: 'min.insync.replicas', value: String(TOPIC_MIN_INSYNC_REPLICAS) },
+      { name: 'retention.ms', value: '604800000' },
+    ],
   },
 ];
 

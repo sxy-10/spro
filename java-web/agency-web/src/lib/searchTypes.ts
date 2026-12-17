@@ -34,6 +34,8 @@ export interface SearchHit {
   highlight: HighlightMap
   /** explain=true 时返回，答辩演示用 */
   explanation: unknown | null
+  /** search_after 游标值（ES 返回的 sort 数组），翻页时把最后一条的它回传 */
+  sort: unknown[] | null
 }
 
 /** 聚合桶 */
@@ -50,6 +52,8 @@ export interface SearchResult {
   size: number
   took_ms: number
   hits: SearchHit[]
+  /** 下一页游标：本页最后一条的 sort；无结果时为 null */
+  next_search_after: unknown[] | null
   aggs: {
     city: AggBucket[]
     province: AggBucket[]
@@ -74,6 +78,8 @@ export interface SearchQuery {
   maxPrice?: number
   sort: 'relevance' | 'price_asc' | 'price_desc' | 'title_asc'
   explain?: boolean
+  /** 游标翻页：上一页最后一条的 sort 值；不传则从第一页开始 */
+  searchAfter?: unknown[]
 }
 
 /** 联想候选词 */

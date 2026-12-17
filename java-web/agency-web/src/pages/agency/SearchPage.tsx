@@ -18,7 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Badge, Button, Card, Col, Form, InputNumber, Pagination, Row, Select, Space, Tag, Tooltip, Typography, message } from 'antd'
+import { Alert, Badge, Button, Card, Col, Form, InputNumber, Row, Select, Space, Tag, Tooltip, Typography, message } from 'antd'
 import {
   CheckCircleOutlined,
   DatabaseOutlined,
@@ -79,6 +79,15 @@ export default function SearchPage() {
   const [showDiagnostics, setShowDiagnostics] = useState(false)
   const [form] = Form.useForm()
 
+  // search_after 游标分页：cursorStack[i] 是第 i 页的起始游标，第 0 页为 null（=from 模式）。
+  // 用 ref 存栈、用 state 存索引，避免把数组放进 useCallback 依赖导致重复搜索。
+  const cursorStackRef = useRef<Array<unknown[] | null>>([null])
+  const [cursorIndex, setCursorIndex] = useState(0)
+  const resetCursor = useCallback(() => {
+    cursorStackRef.current = [null]
+    setCursorIndex(0)
+  }, [])
+
   // 防抖：输入停止 400ms 后才把 keyword 纳入查询，避免每字请求
   const debouncedKeyword = useDebounce(keyword, 400)
   // T4-b：本地搜索历史（后端不可用时的兜底）+ 重建按钮节流防重复提交
@@ -105,7 +114,11 @@ export default function SearchPage() {
 
   /** 核心搜索：debouncedKeyword 或 query 变化时触发 */
   const doSearch = useCallback(async (next?: Partial<SearchQuery>) => {
-    const merged: SearchQuery = { ...query, ...next, keyword: debouncedKeyword }
+    // 游标：优先用显式传入的（翻页按钮），否则取当前 cursorIndex 对应的栈值
+    const cursor = next?.searchAfter !== undefined
+      ? next.searchAfter
+      : (cursorStackRef.current[cursorIndex] ?? undefined)
+    const merged: SearchQuery = { ...query, ...next, keyword: debouncedKeyword, searchAfter: cursor }
     if (!merged.keyword.trim()) {
       setState('idle')
       setResult(null)
@@ -117,6 +130,9 @@ export default function SearchPage() {
       const data = await search(merged)
       setResult(data)
       setState('success')
+      // 记录本页起始游标与下一页游标：翻页时直接用，不用重算
+      cursorStackRef.current[cursorIndex] = cursor ?? null
+      if (data.next_search_after) cursorStackRef.current[cursorIndex + 1] = data.next_search_after
       // 搜索成功后写入本地历史（后端不可用也能显示）+ 刷新服务端历史/热词
       localHistory.add(merged.keyword)
       loadMeta()
@@ -124,29 +140,47 @@ export default function SearchPage() {
       setError(err instanceof Error ? err.message : '搜索失败')
       setState('error')
     }
-  }, [query, debouncedKeyword, loadMeta, localHistory])
+  }, [query, debouncedKeyword, loadMeta, localHistory, cursorIndex])
+
+  /** 游标翻页：仅在栈里已有对应游标时允许前进，避免越界重复请求 */
+  function goPrev() {
+    if (cursorIndex <= 0) return
+    setCursorIndex((i) => i - 1)
+    void doSearch({ searchAfter: cursorStackRef.current[cursorIndex - 1] ?? undefined })
+  }
+  function goNext() {
+    const nextCursor = result?.next_search_after
+    if (!nextCursor || nextCursor.length === 0) return
+    cursorStackRef.current[cursorIndex + 1] = nextCursor
+    setCursorIndex((i) => i + 1)
+    void doSearch({ searchAfter: nextCursor })
+  }
 
   useEffect(() => {
-    void doSearch()
-    // 只依赖防抖后的关键词与分页/筛选项；doSearch 已包含这些依赖
+    resetCursor()
+    void doSearch({ searchAfter: undefined })
+    // 只依赖防抖后的关键词与筛选项；doSearch 已包含这些依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedKeyword, query.page, query.size, query.sort, query.kind, query.city, query.status, query.minPrice, query.maxPrice])
+  }, [debouncedKeyword, query.size, query.sort, query.kind, query.city, query.status, query.minPrice, query.maxPrice])
 
   function handleSubmit() {
+    resetCursor()
     setQuery((prev) => ({ ...prev, keyword: debouncedKeyword, page: 1 }))
-    void doSearch({ page: 1 })
+    void doSearch({ page: 1, searchAfter: undefined })
   }
 
   function handleReset() {
     form.resetFields()
     setKeyword('')
     setQuery(DEFAULT_QUERY)
+    resetCursor()
     setResult(null)
     setState('idle')
     setActiveHit(null)
   }
 
   function patchQuery(patch: Partial<SearchQuery>) {
+    resetCursor()
     setQuery((prev) => ({ ...prev, ...patch }))
   }
 
@@ -156,7 +190,9 @@ export default function SearchPage() {
       const data = await rebuildIndex()
       message.success(`索引重建完成：${data.indexed} 条，${data.consistent ? '数量一致' : '数量不一致，请检查'}`)
       loadMeta()
-      void doSearch()
+      // 重建后旧游标指向的排序位置已失效，回到第一页
+      resetCursor()
+      void doSearch({ searchAfter: undefined })
     } catch (err) {
       message.error(err instanceof Error ? err.message : '重建失败')
     } finally {
@@ -389,15 +425,26 @@ export default function SearchPage() {
                   onSortChange={(sort) => patchQuery({ sort })}
                   onOpen={setActiveHit}
                 />
+                {/* search_after 游标分页：不依赖 from/page，规避 ES max_result_window=10000 上限。
+                    保留页码指示与"上一页"，前进用后端返回的 next_search_after。 */}
                 <div className="search-pagination">
-                  <Pagination
-                    current={query.page}
-                    pageSize={query.size}
-                    total={Math.min(result.total, 10000)}
-                    showSizeChanger
-                    pageSizeOptions={[10, 20, 50]}
-                    onChange={(page, size) => patchQuery({ page, size })}
-                  />
+                  <Space>
+                    <Button size="small" disabled={cursorIndex === 0} onClick={goPrev}>
+                      上一页
+                    </Button>
+                    <Text type="secondary">第 {cursorIndex + 1} 页 · 游标分页</Text>
+                    <Button
+                      size="small"
+                      type="primary"
+                      disabled={!result.next_search_after || result.next_search_after.length === 0}
+                      onClick={goNext}
+                    >
+                      下一页
+                    </Button>
+                    <Tooltip title="基于 Elasticsearch search_after 游标翻页，不受 1 万条深分页上限限制">
+                      <Text type="secondary" className="search-pagination-hint">search_after</Text>
+                    </Tooltip>
+                  </Space>
                 </div>
                 <SearchDiagnosticsPanel
                   result={result}

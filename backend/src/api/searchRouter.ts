@@ -88,8 +88,22 @@ const searchQuerySchema = z.object({
   max_price: z.coerce.number().min(0).optional(),
   sort: z.enum(['relevance', 'price_asc', 'price_desc', 'title_asc']).default('relevance'),
   explain: z.coerce.boolean().default(false),
-  agg_size: z.coerce.number().int().min(1).max(50).default(12)
+  agg_size: z.coerce.number().int().min(1).max(50).default(12),
+  // search_after 游标：前端把上一页最后一条的 sort 数组 JSON.stringify 后传入。
+  // strict 模式下必须显式声明，否则带游标的请求直接 400。
+  search_after: z.string().max(1000).optional()
 }).strict();
+
+/** 解析 search_after：非法 JSON / 非数组一律当"无游标"（从第一页开始），不因脏参数 500。 */
+function parseSearchAfter(raw: string | undefined): unknown[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const suggestQuerySchema = z.object({
   prefix: z.string().min(1).max(50),
@@ -158,7 +172,8 @@ searchRouter.get(
       maxPrice: q.max_price,
       sort: q.sort,
       explain: q.explain,
-      aggSize: q.agg_size
+      aggSize: q.agg_size,
+      searchAfter: parseSearchAfter(q.search_after)
     };
     const dsl = buildSearchDsl(params, SEARCH_INDEX);
     const started = Date.now();
@@ -174,7 +189,9 @@ searchRouter.get(
       score: hit._score,
       source: hit._source,
       highlight: hit.highlight ?? {},
-      explanation: hit._explanation ?? null
+      explanation: hit._explanation ?? null,
+      // 游标翻页的核心：每条结果带回 ES 的 sort 值，前端把最后一条的 sort 作为下一页 search_after
+      sort: hit.sort ?? null
     }));
 
     logQuery(req, sanitizeKeyword(q.keyword), total, tookMs);
@@ -196,6 +213,8 @@ searchRouter.get(
       page: q.page,
       size: q.size,
       took_ms: tookMs,
+      // 下一页游标 = 本页最后一条的 sort；无结果时为 null，前端据此隐藏"下一页"
+      next_search_after: enrichedHits.length > 0 ? enrichedHits[enrichedHits.length - 1].sort : null,
       hits: enrichedHits,
       diagnostics: { quality, profile },
       aggs: {

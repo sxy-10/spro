@@ -68,7 +68,7 @@ services:
     command: >
       bash -c "
       set -e;
-      ARGS='--kafka.brokers ${FLINK_KAFKA_BROKERS:-kafka:29092} --kafka.topic ${FLINK_KAFKA_TOPIC:-rec.events} --kafka.group ${FLINK_KAFKA_GROUP:-flink-rec-profile} --redis.host ${FLINK_REDIS_HOST:-redis} --redis.port ${FLINK_REDIS_PORT:-6379} --window.seconds ${FLINK_WINDOW_SECONDS:-600} --hot.window.seconds ${FLINK_HOT_WINDOW_SECONDS:-60} --hot.top.n ${FLINK_HOT_TOP_N:-50} --parallelism ${FLINK_PARALLELISM:-1}';
+      ARGS='--kafka.brokers ${FLINK_KAFKA_BROKERS:-kafka:29092,kafka-2:29092,kafka-3:29092} --kafka.topic ${FLINK_KAFKA_TOPIC:-rec.events} --kafka.group ${FLINK_KAFKA_GROUP:-flink-rec-profile} --redis.host ${FLINK_REDIS_HOST:-redis} --redis.port ${FLINK_REDIS_PORT:-6379} --window.seconds ${FLINK_WINDOW_SECONDS:-600} --hot.window.seconds ${FLINK_HOT_WINDOW_SECONDS:-60} --hot.top.n ${FLINK_HOT_TOP_N:-50} --parallelism ${FLINK_PARALLELISM:-1}';
       if [ -n \"$$REDIS_PASSWORD\" ]; then ARGS=\"$$ARGS --redis.password $$REDIS_PASSWORD\"; fi;
       flink run -d -m jobmanager:8081 -c com.travel.rec.RecProfileJob /opt/flink/usrlib/rec-profile-job.jar $$ARGS;
       echo 'job submitted with:' $$ARGS"
