@@ -127,9 +127,12 @@ services:
       - /bin/bash
       - -c
       - |
+        # 棒2 修正：GitHub release 地址已失效（404），改用官方新分发地址，并保留备用源
         if ! /usr/share/elasticsearch/bin/elasticsearch-plugin list | grep -q analysis-ik; then
           /usr/share/elasticsearch/bin/elasticsearch-plugin install --batch \
-            "https://github.com/infinilabs/analysis-ik/releases/download/v$${IK_VERSION}/analysis-ik-$${IK_VERSION}.zip"
+            "https://get.infini.cloud/elasticsearch/analysis-ik/$${IK_VERSION}" \
+          || /usr/share/elasticsearch/bin/elasticsearch-plugin install --batch \
+            "https://release.infinilabs.com/analysis-ik/stable/elasticsearch-analysis-ik-$${IK_VERSION}.zip"
         fi
         exec /usr/local/bin/docker-entrypoint.sh
     healthcheck:
