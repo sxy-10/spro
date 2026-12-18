@@ -43,6 +43,7 @@ export default function App() {
   const [user, setUser] = useState<any>(null);
   // 当前激活的屏幕/标签
   const [currentTab, setCurrentTab] = useState<ActiveTabKey>('plan');
+  const [noticeTargetId, setNoticeTargetId] = useState<string | null>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
 
   // 组员4：会话仓库是全局真相来源——被 401 踢下线时自动回到登录页
@@ -392,6 +393,7 @@ export default function App() {
       case 'consult':
         return (
           <ConsultChatScreen
+            initialConversationId={noticeTargetId}
             user={user}
             onOpenLogin={() => setShowLoginModal(true)}
           />
@@ -435,9 +437,12 @@ export default function App() {
             </div>
           );
         }
-        return <OrdersScreen onBack={() => setCurrentTab('profile')} />;
+        return <OrdersScreen initialOrderId={noticeTargetId} onBack={() => setCurrentTab('profile')} />;
       case 'notifications':
-        return <NotificationsScreen onBack={() => setCurrentTab('profile')} onNavigate={setCurrentTab} />;
+        return <NotificationsScreen onBack={() => setCurrentTab('profile')} onNavigate={(page, targetId) => {
+          setNoticeTargetId(targetId ?? null);
+          setCurrentTab(page);
+        }} />;
       case 'profile':
         const isUserLoggedIn = Boolean(user && isLoggedIn());
         return (
@@ -446,7 +451,7 @@ export default function App() {
             isLoggedIn={isUserLoggedIn}
             onOpenLogin={() => setShowLoginModal(true)}
             onLogout={async () => { try { await logout(); setUser(null); setChatSessionId(null); } catch (e) { alert(e instanceof Error ? e.message : '退出失败'); } }}
-            onOpenOrders={() => setCurrentTab('orders')}
+            onOpenOrders={() => { setNoticeTargetId(null); setCurrentTab('orders'); }}
             onOpenNotifications={allowedScreens.includes('notifications') ? () => setCurrentTab('notifications') : undefined}
             onOpenBooking={() => setCurrentTab('booking')}
             onOpenExplore={() => setCurrentTab('explore')}

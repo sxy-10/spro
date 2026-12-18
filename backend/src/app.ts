@@ -8,6 +8,7 @@ import { api } from './api/router.js';
 import { seckillRouter } from './api/seckillRouter.js';
 import { ApiError, errors, reply, run } from './api/core.js';
 import { getQueueStats } from './mq/consumer.js';
+import { getAutoscalerStats } from './mq/autoscaler.js';
 import { redisStats } from './db/redis.js';
 import passport from './auth/passport.js';
 import { imRouter } from './api/imRouter.js';
@@ -87,7 +88,8 @@ app.use('/uploads', express.static(path.join(uploadRoot), { maxAge: '1h', fallth
  */
 app.get('/v1/health/queue', run(async (_req, res) => {
   const [queue, redis] = await Promise.all([getQueueStats(), redisStats()]);
-  reply(res, { queue, redis });
+  const autoscaler = getAutoscalerStats();
+  reply(res, { queue, redis, autoscaler });
 }));
 
 app.get('/v1/health', (_req, res) => res.status(200).json({

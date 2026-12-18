@@ -24,9 +24,10 @@ export interface Notice {
   category: string;
   title: string;
   content: string;
-  is_read: 0 | 1;
+  is_read: boolean | 0 | 1;
   created_at: string;
   link: 'orders' | 'consult' | null;
+  target_id?: string | null;
 }
 
 export function addFavorite(target: FavoriteTarget, id: string) {

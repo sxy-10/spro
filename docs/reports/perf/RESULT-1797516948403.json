@@ -1,0 +1,8 @@
+[
+  {
+    "label": "C-health-经Nginx限流",
+    "url": "http://127.0.0.1:8088/v1/health",
+    "skipped": true,
+    "reason": "探活失败（服务未启动？）：ECONNREFUSED"
+  }
+]

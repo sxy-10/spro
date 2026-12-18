@@ -69,6 +69,8 @@ services:
       - ../database/22_seckill_activity.sql:/docker-entrypoint-initdb.d/22_seckill_activity.sql:ro
       - ../database/23_notification.sql:/docker-entrypoint-initdb.d/23_notification.sql:ro
       - ../database/24_chat_attachment.sql:/docker-entrypoint-initdb.d/24_chat_attachment.sql:ro
+      - ../database/26_user_center.sql:/docker-entrypoint-initdb.d/26_user_center.sql:ro
+      - ../database/30_notification_history.sql:/docker-entrypoint-initdb.d/30_notification_history.sql:ro
       - ../database/41_sensitive_fields.sql:/docker-entrypoint-initdb.d/41_sensitive_fields.sql:ro
       # 棒5 / 板块7：分块上传会话与分片记录（秒传/断点续传/乱序重组）
       - ../database/42_chunk_upload.sql:/docker-entrypoint-initdb.d/42_chunk_upload.sql:ro
@@ -158,11 +160,14 @@ services:
       - /bin/bash
       - -c
       - |
+        # 棒2 修正：GitHub release 地址已失效（404），改用官方新分发地址，并保留备用源
         if ! /usr/share/elasticsearch/bin/elasticsearch-plugin list | grep -q analysis-ik; then
           # IK 官方自 2024 起不再往 GitHub releases 传包（旧地址会 404）；
           # 统一走官方分发站 get.infini.cloud，按 ES 版本号安装。
           /usr/share/elasticsearch/bin/elasticsearch-plugin install --batch \
-            "https://get.infini.cloud/elasticsearch/analysis-ik/$${IK_VERSION}"
+            "https://get.infini.cloud/elasticsearch/analysis-ik/$${IK_VERSION}" \
+          || /usr/share/elasticsearch/bin/elasticsearch-plugin install --batch \
+            "https://release.infinilabs.com/analysis-ik/stable/elasticsearch-analysis-ik-$${IK_VERSION}.zip"
         fi
         exec /usr/local/bin/docker-entrypoint.sh
     healthcheck:

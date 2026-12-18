@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
@@ -7,6 +8,13 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
+    fs: {
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        fileURLToPath(new URL('../../frontend/shared/routeCovers.ts', import.meta.url)),
+        fileURLToPath(new URL('../../frontend/src/assets/route-covers', import.meta.url))
+      ]
+    },
     // 开发期：前端热更新在 5174，接口同源代理到 Spring Boot :8080（浏览器仍认为同源）
     proxy: {
       '/api': {

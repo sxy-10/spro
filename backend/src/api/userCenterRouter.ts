@@ -243,11 +243,17 @@ userCenterRouter.get('/notifications', requirePermission('notification:query'), 
   const {page,size}=pagination.parse(req.query);
   const type=z.enum(['ORDER','SECKILL','IM','SYSTEM']).optional().parse(req.query.type);
   const categories=type ? notificationCategories[type] : [];
-  const filter=categories.length ? `AND category IN (${categories.map(() => '?').join(',')})` : '';
+  const filter=categories.length ? `AND n.category IN (${categories.map(() => '?').join(',')})` : '';
   const [rows]=await pool.query<RowDataPacket[]>(`
-    SELECT CAST(id AS CHAR) AS id,category,title,content,biz_no,is_read,read_at,created_at,
-       CASE WHEN category='IM' THEN 'consult' WHEN category IN ('ORDER','PAYMENT','REFUND','SECKILL') THEN 'orders' END AS link
-      FROM user_notification WHERE user_id=? ${filter} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`,
+    SELECT CAST(n.id AS CHAR) AS id,n.category,n.title,n.content,n.biz_no,n.is_read,n.read_at,n.created_at,
+       CASE WHEN n.category='IM' THEN 'consult' WHEN n.category IN ('ORDER','PAYMENT','REFUND','SECKILL') THEN 'orders' END AS link,
+       CASE WHEN n.category='IM' THEN n.biz_no
+            WHEN n.category IN ('ORDER','PAYMENT','REFUND','SECKILL') THEN (
+              SELECT CAST(o.id AS CHAR) FROM tour_order o
+               WHERE o.user_id=n.user_id AND CAST(o.order_no AS BINARY)=CAST(n.biz_no AS BINARY)
+            )
+       END AS target_id
+      FROM user_notification n WHERE n.user_id=? ${filter} ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?`,
     [res.locals.user.id,...categories,size,(page-1)*size]);
   reply(res,rows);
 }));

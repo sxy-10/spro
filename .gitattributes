@@ -1,0 +1,10 @@
+# 换行符策略（棒2 工程规范补丁）
+# Windows 上 core.autocrlf=true 会把 .sh 检出成 CRLF，被 docker 挂进 Linux 容器后
+# bash 会报 "set: pipefail: invalid option name" 之类的错误（init-topics.sh 就踩过）。
+# 这里强制这些会被 Linux 解析的文件一律 LF，不受本地 autocrlf 影响。
+*.sh text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf
+docker-compose*.yml text eol=lf

@@ -15,6 +15,7 @@ import { send as sendMessage, listSinceSeq, IM_SYNC_BATCH_SIZE } from './message
 import { publishImNotify } from '../mq/producer.js';
 import { incrBy } from '../db/redis.js';
 import { sendToConv } from './hub.js';
+import { publishFanout } from './fanout.js';
 import {
   AUTH_TIMEOUT_MS,
   HEARTBEAT_MS,
@@ -384,26 +385,31 @@ export function attachWs(server: HttpServer): WsServerHandle {
             void incrBy('im:stat:msg', 1).catch(() => {});
 
             // 3) 广播给会话内其他人（排除发送者自己）——传帧对象，不是 encodeFrame 字符串
+            const outFrame = {
+              v: PROTOCOL_VERSION,
+              t: 'msg' as const,
+              convId: String(sent.conversation_id),
+              seq: sent.seq,
+              clientMsgId: sent.client_msg_id,
+              senderId: sent.sender_id,
+              type: sent.content_type,
+              content: sent.content,
+              ts: new Date(sent.created_at).getTime()
+            };
             let delivered = 0;
             try {
-              delivered = await sendToConv(
-                connIdNum,
-                {
-                  v: PROTOCOL_VERSION,
-                  t: 'msg',
-                  convId: String(sent.conversation_id),
-                  seq: sent.seq,
-                  clientMsgId: sent.client_msg_id,
-                  senderId: sent.sender_id,
-                  type: sent.content_type,
-                  content: sent.content,
-                  ts: new Date(sent.created_at).getTime()
-                },
-                { excludeUserId: userIdNum }
-              );
+              // 本地实例：推给本进程的在线连接
+              delivered = await sendToConv(connIdNum, outFrame, { excludeUserId: userIdNum });
             } catch (err) {
               logEvent('im.ws.broadcast_fail', { convId: connIdNum, err: String(err) });
             }
+
+            // 跨实例：广播给其它 WS 实例（它们各自推给本进程的连接；自己发的会被跳过）
+            void publishFanout(connIdNum, outFrame, userIdNum).catch((err: unknown) =>
+              logEvent('im.fanout.publish_fail', {
+                convId: connIdNum, err: err instanceof Error ? err.message : String(err)
+              })
+            );
 
             // 4) 全员离线 → MQ 离线通知（消费者按参与者 INCR im:offline:{uid}）
             if (delivered === 0) {

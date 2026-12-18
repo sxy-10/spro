@@ -141,7 +141,7 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
       </div>
 
       {/* S5：热门推荐区块（数据来自 GET /v1/rec/home，热榜 rank 由 Flink 实时写入 rec:hot） */}
-      <RecSection title="热门推荐" limit={4} onSelect={onSelectRecommendation} />
+      <RecSection title="热门推荐" limit={3} onSelect={onSelectRecommendation} />
 
       {/* 双核心行动入口（底部引导文案与行动按钮） */}
       <div className="plan-bottom-action-area">

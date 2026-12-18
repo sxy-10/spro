@@ -236,7 +236,7 @@ function decodeMessage(value: Buffer | null): SeckillMessage {
   return parsed as SeckillMessage;
 }
 
-async function handleKafkaMessage(
+export async function handleKafkaMessage(
   topic: string,
   value: Buffer | null,
   attemptHeader: Buffer | string | (Buffer | string)[] | undefined

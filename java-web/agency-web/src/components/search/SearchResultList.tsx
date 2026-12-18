@@ -9,6 +9,7 @@
  */
 
 import { useMemo } from 'react'
+import { routeCover, uniqueRoutes } from '../../../../../frontend/shared/routeCovers'
 import { Button, Space, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { SortableTable } from '../common'
@@ -33,6 +34,10 @@ const KIND_META: Record<string, { label: string; color: string }> = {
 }
 
 export function SearchResultList({ hits, loading, query, onSortChange, onOpen }: SearchResultListProps) {
+  const visibleHits = useMemo(
+    () => uniqueRoutes(hits, (hit) => hit.source.kind === 'route' ? hit.source.title : undefined),
+    [hits]
+  )
   const columns = useMemo<ColumnsType<SearchHit>>(
     () => [
       {
@@ -40,27 +45,33 @@ export function SearchResultList({ hits, loading, query, onSortChange, onOpen }:
         key: 'title',
         dataIndex: ['source', 'title'],
         width: '42%',
-        render: (_value: unknown, hit: SearchHit) => (
-          <div className="search-result-title">
-            <div className="search-result-name">
-              <HighlightText
-                fragments={hit.highlight?.title}
-                fallback={hit.source.title}
-              />
-              {hit.score !== null && (
-                <Text className="search-score" type="secondary">
-                  {hit.score.toFixed(2)}
-                </Text>
-              )}
+        render: (_value: unknown, hit: SearchHit) => {
+          const cover = hit.source.kind === 'route' ? routeCover(hit.source.title) : undefined
+          return (
+            <div className="search-result-title">
+              {cover && <img className="search-route-cover" src={cover} alt="" loading="lazy" decoding="async" />}
+              <div className="search-result-copy">
+                <div className="search-result-name">
+                  <HighlightText
+                    fragments={hit.highlight?.title}
+                    fallback={hit.source.title}
+                  />
+                  {hit.score !== null && (
+                    <Text className="search-score" type="secondary">
+                      {hit.score.toFixed(2)}
+                    </Text>
+                  )}
+                </div>
+                <Paragraph className="search-result-intro" ellipsis={{ rows: 2 }}>
+                  <HighlightText
+                    fragments={hit.highlight?.intro}
+                    fallback={hit.source.intro}
+                  />
+                </Paragraph>
+              </div>
             </div>
-            <Paragraph className="search-result-intro" ellipsis={{ rows: 2 }}>
-              <HighlightText
-                fragments={hit.highlight?.intro}
-                fallback={hit.source.intro}
-              />
-            </Paragraph>
-          </div>
-        )
+          )
+        }
       },
       {
         title: '城市 / 省份',
@@ -131,7 +142,7 @@ export function SearchResultList({ hits, loading, query, onSortChange, onOpen }:
     <SortableTable<SearchHit>
       rowKey="id"
       columns={columns}
-      dataSource={hits}
+      dataSource={visibleHits}
       loading={loading}
       mode="client"
       onSortChange={handleSortChange}
