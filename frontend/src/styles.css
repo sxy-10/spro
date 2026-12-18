@@ -4390,8 +4390,10 @@ input:checked + .toggle-slider:before {
   background: var(--theme-bg-device);
 }
 
-.notification-count { padding: 8px 16px 0; }
+.notification-count { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; }
 .notification-list { overflow: auto; padding: 12px; }
+.notification-meta { display: flex; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--theme-text-secondary, #55645c); }
+.notification-unread { color: var(--theme-text-primary, #25352c); font-weight: 700; }
 .notification-list h3 { margin: 0 0 4px; font-size: 16px; }
 .notification-list p { margin: 0 0 6px; }
 .notification-list time { color: var(--theme-text-secondary, #55645c); font-size: 12px; margin-right: 8px; }

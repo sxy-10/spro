@@ -31,6 +31,7 @@ interface ConsultChatScreenProps {
   user?: any;
   onOpenLogin?: () => void;
   onBackToAi?: () => void;
+  initialConversationId?: string | null;
   /** 从 AI 规划侧带过来的行程摘要；非空时在快捷话术栏最前面多一个「发送方案给顾问」胶囊 */
   planSummary?: string;
 }
@@ -39,7 +40,8 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
   user,
   onOpenLogin,
   onBackToAi,
-  planSummary
+  planSummary,
+  initialConversationId
 }) => {
   /**
    * 空串 = 还没有会话。
@@ -52,6 +54,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
   const [messages, setMessages] = useState<ImStoreMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [connectionStatus, setConnectionStatus] = useState<WsConnectionStatus>('disconnected');
+  const [conversationError, setConversationError] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const timerMapRef = useRef<Map<string, any>>(new Map());
@@ -75,10 +78,12 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
       return;
     }
 
+    const controller = new AbortController();
+    setConvId('');
+    setConversationError('');
     const client = new ImWsClient({
       ...imEndpoints,
       getToken: () => getAccessToken(),
-      defaultConvId: convId,
       getLastSeq: (cId) => imStore.getLastSeq(cId),
       getDeviceId: () => localStorage.getItem('im_device_id') || undefined,
       saveDeviceId: (id) => localStorage.setItem('im_device_id', id)
@@ -118,12 +123,14 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
      * 天然落进 B 端客服工作台的「待接入」队列，客服接入即打通全链路。
      */
     const ensureConversation = async (): Promise<string | null> => {
-      const convRes = await request<any>('/im/conversations?size=1');
+      if (initialConversationId) return initialConversationId;
+      const convRes = await request<any>('/im/conversations?size=1', 'GET', undefined, { signal: controller.signal });
       const list = convRes?.list || convRes || [];
       if (list.length > 0) {
         return String(list[0].conversation_id || list[0].id);
       }
-      const created = await request<any>('/im/conversations', 'POST', {});
+      if (controller.signal.aborted) return null;
+      const created = await request<any>('/im/conversations', 'POST', {}, { signal: controller.signal });
       const createdId = String(created?.conversation_id ?? '');
       return createdId || null;
     };
@@ -131,20 +138,21 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
     void (async () => {
       try {
         const targetId = await ensureConversation();
-        if (!targetId) return;
-        setConvId(targetId);
-        // 会话 ID 变了，WS 的 sync 与降级轮询目标也要跟着切
-        client.setActiveConversation(targetId);
-
-        const historyRes = await request<any>(`/im/conversations/${targetId}/messages?since_id=0`);
+        if (!targetId || controller.signal.aborted) return;
+        const historyRes = await request<any>(`/im/conversations/${targetId}/messages?since_id=0`,
+          'GET', undefined, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         const historyList = Array.isArray(historyRes) ? historyRes : historyRes?.list || [];
         imStore.mergeBatch(targetId, historyList);
+        setConvId(targetId);
+        client.setActiveConversation(targetId);
       } catch {
-        // 无 im:conv:manage 权限或网络异常：停在默认会话，界面上的登录横幅已给出指引
+        if (!controller.signal.aborted) setConversationError('暂时无法打开咨询会话。');
       }
     })();
 
     return () => {
+      controller.abort();
       unbindStatus();
       unbindMsg();
       unbindAck();
@@ -153,7 +161,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
       timerMapRef.current.forEach((t) => clearTimeout(t));
       timerMapRef.current.clear();
     };
-  }, [isLoggedIn]);
+  }, [isLoggedIn, currentUserId, initialConversationId]);
 
   // 2. 订阅消息仓库变更
   useEffect(() => {
@@ -339,6 +347,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
  
        {/* 消息滚动流 */}
        <div className="consult-message-list">
+         {conversationError && <p role="alert">{conversationError}</p>}
  
          {/* 顾问欢迎卡片 */}
          <div className="consult-bubble-row advisor-row">

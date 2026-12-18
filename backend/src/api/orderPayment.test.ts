@@ -141,6 +141,9 @@ test('S1 payment: idempotent pay / refund state machine', async () => {
     if (sql.startsWith('SELECT refunded_at FROM payment_record')) {
       return [payments.filter((row) => row.order_id === String(args[0]))];
     }
+    if (sql.startsWith('INSERT INTO user_ticket') || sql.startsWith('INSERT INTO user_notification')) {
+      return [{ affectedRows: 1 }];
+    }
 
     // 库存
     if (sql.startsWith('UPDATE route_stock')) {

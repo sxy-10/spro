@@ -37,6 +37,7 @@ const cliDb = process.argv.find((arg) => arg.startsWith('--db='));
 const DB_NAME = cliDb ? cliDb.slice('--db='.length) : process.env.DB_NAME || 'travel_agent_db';
 const FORCE = process.argv.includes('--force');
 const USER_CENTER_ONLY = process.argv.includes('--user-center');
+const NOTIFICATIONS_ONLY = process.argv.includes('--notifications');
 const ENCRYPT_FIELDS = process.argv.includes('--encrypt-fields');
 
 /** 从当前工作目录（backend/）或仓库根目录定位 database/ */
@@ -281,10 +282,14 @@ const shouldSkip = async (
  * 单条语句报「已存在」只跳过该条、继续往下跑——这是与旧版最大的区别：
  * 旧版整文件一条多语句查询，第一个 dup column 就让文件后半段全部不执行。
  */
-const applyFile = async (conn: mysql.Connection, file: string) => {
-  const raw = fs.readFileSync(path.join(SCRIPT_DIR, file), 'utf8');
+const applyFile = async (conn: mysql.Connection, file: string, stopBefore?: string) => {
+  const source = fs.readFileSync(path.join(SCRIPT_DIR, file), 'utf8');
+  const end = stopBefore === undefined ? source.length : source.indexOf(stopBefore);
+  if (end < 0) throw new Error(`[migrate] ${file} 缺少分隔标记 ${stopBefore}`);
+  const raw = source.slice(0, end);
+  const migrationName = stopBefore === undefined ? file : `${file}:schema`;
   const checksum = checksumOf(raw);
-  if (await shouldSkip(conn, file, checksum)) return;
+  if (await shouldSkip(conn, migrationName, checksum)) return;
 
   const statements = prepareStatements(raw);
   let executed = 0;
@@ -300,7 +305,7 @@ const applyFile = async (conn: mysql.Connection, file: string) => {
         benign++;
         continue;
       }
-      await writeLedger(conn, file, checksum, 'FAILED', msg.slice(0, 250));
+      await writeLedger(conn, migrationName, checksum, 'FAILED', msg.slice(0, 250));
       console.error(`[migrate] ${file} 中断于：${msg.trim()}`);
       console.error(`[migrate] 失败语句：${stmt.slice(0, 200)}`);
       throw err;
@@ -310,7 +315,7 @@ const applyFile = async (conn: mysql.Connection, file: string) => {
   const status = executed === 0 && benign > 0 ? 'SKIPPED' : 'APPLIED';
   await writeLedger(
     conn,
-    file,
+    migrationName,
     checksum,
     status,
     benign ? `良性跳过 ${benign} 条已存在语句` : null,
@@ -622,6 +627,19 @@ const run = async () => {
       await encryptStoredPhones(conn);
       return;
     }
+    if (NOTIFICATIONS_ONLY) {
+      await conn.query('USE ??', [DB_NAME]);
+      await ensureLedger(conn);
+      await ensureOrderStockColumns(conn);
+      await applyFile(conn, '09_fix_seckill_permission.sql');
+      await applyFile(conn, '19_payment.sql');
+      await applyFile(conn, '21_refund_approval.sql');
+      await applyFile(conn, '22_seckill_activity.sql', '-- 演示场次：');
+      await applyFile(conn, '23_notification.sql');
+      await applyFile(conn, '26_user_center.sql');
+      await applyFile(conn, '30_notification_history.sql');
+      return;
+    }
     if (USER_CENTER_ONLY) {
       await conn.query('USE ??', [DB_NAME]);
       for (const table of ['sys_user', 'sys_role', 'sys_permission', 'sys_role_permission', 'user_favorite', 'tour_order', 'chat_message']) {
@@ -679,6 +697,7 @@ const run = async () => {
     await applyFile(conn, '28_agency_plan_permission.sql');
     // S4：补 comment:add 权限码（景点评价提交，两段码只能建成 MENU，见脚本头注释）
     await applyFile(conn, '29_fix_comment_permission.sql');
+    await applyFile(conn, '30_notification_history.sql');
     if (fieldKey()) await encryptStoredPhones(conn);
     else await applyFile(conn, '41_sensitive_fields.sql');
 

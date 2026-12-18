@@ -164,7 +164,31 @@ test('S2 用户中心 API 在独立数据库持久化并校验权限', async (t)
     assert.equal((await count()).unread_count,0);
   });
 
-  await t.test('下单后联系人手机号以密文存储并脱敏展示',async()=>{
+  await t.test('HTTP 发送咨询消息会通知对方，重发不会生成第二条通知',async()=>{
+    const secondCredentials={
+      mobile:`199${String(randomInt(100_000_000)).padStart(8,'0')}`,password:`T9-${randomUUID()}`
+    };
+    const recipient=await request<{user_id:string}>('/auth/register',{
+      method:'POST',body:secondCredentials,status:201
+    });
+    const {token:recipientToken}=await request<{token:string}>('/auth/login',{method:'POST',body:secondCredentials});
+    const {conversation_id}=await request<{conversation_id:string}>('/im/conversations',{
+      token,method:'POST',body:{member_ids:[recipient.user_id]},status:201
+    });
+    const body={conversation_id,client_msg_id:randomUUID(),content:'咨询通知验收'};
+    await request('/im/messages',{token,method:'POST',body,status:201});
+    await request('/im/messages',{token,method:'POST',body,status:201});
+    const notices=await request<Array<{target_id:string;link:string;is_read:boolean|0|1}>>('/notifications?type=IM',{
+      token:recipientToken
+    });
+    assert.deepEqual(notices.map(({target_id,link,is_read})=>({target_id,link,is_read:Boolean(is_read)})),[
+      {target_id:conversation_id,link:'consult',is_read:false}
+    ]);
+    const senderNotices=await request<Array<{target_id:string|null}>>('/notifications?type=IM',{token});
+    assert(!senderNotices.some(row=>row.target_id===conversation_id));
+  });
+
+  await t.test('实际下单后可以从通知定位该订单',async()=>{
     const travelDate=new Date(Date.now()+14*86_400_000).toISOString().slice(0,10);
     await pool.query(
       'INSERT INTO route_stock (route_id,travel_date,total_seats) VALUES (?,?,20) ON DUPLICATE KEY UPDATE total_seats=total_seats+20',
@@ -181,6 +205,8 @@ test('S2 用户中心 API 在独立数据库持久化并校验权限', async (t)
       const detail=await request<{contact_mobile:string}>(`/orders/${order.order_id}`,{token});
       assert.equal(detail.contact_mobile,`${credentials.mobile.slice(0,3)}****${credentials.mobile.slice(-4)}`);
     }
+    const notices=await request<Array<{category:string;target_id:string;link:string}>>('/notifications?type=ORDER',{token});
+    assert(notices.some(row=>row.category==='ORDER' && row.target_id===String(order.order_id) && row.link==='orders'));
   });
 
   await t.test('未完成订单拒评，完成后只允许保存一次并聚合',async()=>{
@@ -212,6 +238,8 @@ test('S2 用户中心 API 在独立数据库持久化并校验权限', async (t)
     const path=`/orders/${order.insertId}/pay`;
     await request(path,{token,method:'POST',body:{channel:'BALANCE'}});
     await request(path,{token,method:'POST',body:{channel:'BALANCE'}});
+    const notices=await request<Array<{category:string;target_id:string}>>('/notifications?type=ORDER',{token});
+    assert.equal(notices.filter(row=>row.category==='PAYMENT' && row.target_id===ticketOrderId).length,1);
     assert.equal((await tickets()).filter(row=>row.order_id===String(order.insertId) && row.status==='ISSUED').length,1);
     const [ticket]=await orderTickets();
     assert.equal(ticket.order_id,ticketOrderId);

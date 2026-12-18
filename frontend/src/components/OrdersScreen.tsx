@@ -161,9 +161,10 @@ const formatCountdown = (seconds: number): string => {
 
 interface OrdersScreenProps {
   onBack: () => void;
+  initialOrderId?: string | null;
 }
 
-export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
+export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack, initialOrderId }) => {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -181,6 +182,17 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onBack }) => {
 
   const [payTarget, setPayTarget] = useState<PayableOrder | null>(null);
   const [clock, setClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!initialOrderId) return;
+    const controller = new AbortController();
+    void request<OrderRow>(`/orders/${initialOrderId}`, 'GET', undefined, { signal: controller.signal })
+      .then(order => { if (!controller.signal.aborted) setDetail(order); })
+      .catch(() => {
+        if (!controller.signal.aborted) setToast('暂时无法打开该订单，请在列表中重试。');
+      });
+    return () => controller.abort();
+  }, [initialOrderId]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 1000);

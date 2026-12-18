@@ -80,6 +80,24 @@ export async function send(
     'UPDATE im_participant SET last_read_seq=? WHERE conversation_id=? AND user_id=?',
     [seq, conversationId, senderId]
   );
+  try {
+    await conn.query(
+      `INSERT INTO user_notification (user_id, category, title, content, biz_no, event_key)
+       SELECT user_id, 'IM', '收到新的咨询消息', '打开人工咨询查看新消息。',
+              CAST(conversation_id AS CHAR), CONCAT('im:', conversation_id, ':', ?, ':', user_id)
+         FROM im_participant
+        WHERE conversation_id=? AND user_id<>?
+       ON DUPLICATE KEY UPDATE id=user_notification.id`,
+      [seq, conversationId, senderId]
+    );
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'notification.write_failed', conversationId, seq,
+      message: error instanceof Error ? error.message : String(error)
+    }));
+    // MySQL rolls back the whole transaction on a deadlock.
+    if ((error as { code?: string }).code === 'ER_LOCK_DEADLOCK') throw error;
+  }
 
   return {
     message_id: String(result.insertId),

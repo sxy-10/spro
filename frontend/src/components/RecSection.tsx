@@ -13,6 +13,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { request } from '../lib/http';
 import { track } from '../lib/track';
+import { routeCover, uniqueRoutes } from '../../shared/routeCovers';
 import './RecSection.css';
 
 export interface RecItem {
@@ -53,7 +54,11 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, tit
     request<RecHomeResponse>('/rec/home', 'GET')
       .then((data) => {
         if (!mountedRef.current) return;
-        setItems(Array.isArray(data?.items) ? data.items : []);
+        const recommendations = Array.isArray(data?.items) ? data.items : [];
+        setItems(uniqueRoutes(recommendations, (item) => item.title).map((item) => ({
+          ...item,
+          coverUrl: routeCover(item.title) ?? item.coverUrl
+        })));
         setSource(data?.source === 'profile' ? 'profile' : 'hot');
       })
       .catch(() => {
