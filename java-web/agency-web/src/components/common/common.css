@@ -31,6 +31,15 @@
   gap: var(--ops-space-2);
 }
 
+.common-data-table--wrap th.ant-table-cell {
+  white-space: nowrap;
+}
+
+.common-data-table--wrap .ant-table-tbody > tr > td.ant-table-cell {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 600px) {
   .common-page-header {
     flex-direction: column;

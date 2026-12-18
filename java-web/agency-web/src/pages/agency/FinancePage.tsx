@@ -199,19 +199,21 @@ export default function AgencyFinancePage() {
               onRetry={() => void load()}
               dataSource={refunds}
               emptyText="暂无待审批退款"
-              scroll={{ x: 960 }}
+              className="common-data-table--wrap"
+              tableLayout="fixed"
+              scroll={{ x: 964 }}
               columns={[
-                { title: '订单号', dataIndex: 'order_no', width: 170, render: (v: string) => <Text code>{v}</Text> },
-                { title: '客户', dataIndex: 'customer', width: 110, render: (v: string | null) => v || '—' },
-                { title: '联系电话', dataIndex: 'contact_phone', width: 130, render: (v: string | null) => v || '—' },
-                { title: '线路', dataIndex: 'route_title', ellipsis: true, render: (v: string | null) => v || '—' },
-                { title: '人数', dataIndex: 'people_count', width: 70, align: 'right' },
-                { title: '金额', dataIndex: 'amount', width: 100, align: 'right', render: (v: string) => `¥${v}` },
-                { title: '退款原因', dataIndex: 'refund_reason', ellipsis: true, render: (v: string | null) => v || '—' },
-                { title: '申请时间', dataIndex: 'refund_requested_at', width: 170, render: fmtTime },
+                { title: '订单号', dataIndex: 'order_no', width: 144, render: (v: string) => <Text code>{v}</Text> },
+                { title: '客户', dataIndex: 'customer', width: 82, render: (v: string | null) => v || '—' },
+                { title: '联系电话', dataIndex: 'contact_phone', width: 104, render: (v: string | null) => v || '—' },
+                { title: '线路', dataIndex: 'route_title', width: 148, render: (v: string | null) => v || '—' },
+                { title: '人数', dataIndex: 'people_count', width: 54, align: 'right' },
+                { title: '金额', dataIndex: 'amount', width: 82, align: 'right', render: (v: string) => `¥${v}` },
+                { title: '退款原因', dataIndex: 'refund_reason', width: 136, render: (v: string | null) => v || '—' },
+                { title: '申请时间', dataIndex: 'refund_requested_at', width: 126, render: fmtTime },
                 {
                   title: '操作',
-                  width: 130,
+                  width: 88,
                   render: (_, row) => (
                     <Permission code="order:manage:update">
                       <Space size={8}>
