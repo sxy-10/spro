@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # ---------------------------------------------------------------------------
 # 统一入口 Nginx 网关（容器化）
 #   1) 动静分离：C 端静态资源本地托管 + 长缓存；/v1 与 /api 反向代理
@@ -13,16 +12,13 @@ FROM node:20-bookworm-slim AS web-build
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-# package-lock 在 Windows 生成，缺 @rollup/rollup-linux-x64-gnu 条目；
-# Linux 容器内直接补装该平台包（与 lock 中 rollup 4.63.2 对应），不改依赖树。
-RUN npm pack @rollup/rollup-linux-x64-gnu@4.63.2 --pack-destination /tmp \
- && mkdir -p node_modules/@rollup/rollup-linux-x64-gnu \
- && tar -xzf /tmp/rollup-rollup-linux-x64-gnu-4.63.2.tgz -C node_modules/@rollup/rollup-linux-x64-gnu --strip-components=1
 COPY frontend/ ./
 # frontend/src/lib 引用 ../../../shared-auth（跨端共享鉴权包，位于仓库根）
 # 从 /web/src/lib 上溯三层即 /shared-auth，必须一并复制进构建阶段
 COPY shared-auth/ /shared-auth/
-RUN VITE_API_BASE_URL="" npm run build
+ARG VITE_ADMIN_WEB_URL
+RUN --mount=type=secret,id=frontend-vite-env,target=/web/.env.local \
+    VITE_API_BASE_URL="" npm run build
 
 # ---------- 阶段 2：Nginx 网关 ----------
 FROM nginx:1.27-alpine AS runtime

@@ -23,7 +23,7 @@ services:
       # 本地容器演示走 HTTP 网关（:8080），不能用 production：
       # S6 安全加固在 production 下强制 HTTPS（非 TLS 请求 503/308）。
       # 生产部署需 TLS 反代 + PUBLIC_API_ORIGIN=https://... 再切回 production。
-      NODE_ENV: development
+      NODE_ENV: ${APP_NODE_ENV:-development}
       TZ: UTC
       TRUST_PROXY: "1"
       # 容器网络内用服务名覆盖 .env.example 的 127.0.0.1 默认值
@@ -37,6 +37,7 @@ services:
       REDIS_PASSWORD: ""
       KAFKA_BROKERS: kafka:29092,kafka-2:29092,kafka-3:29092
       ES_NODE: http://elasticsearch:9200
+      ES_INDEX: ${DOCKER_ES_INDEX:-travel_search_v1}
       # JWT / 内部接口密钥从宿主 .env 注入（禁止硬编码进镜像）
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET before starting compose}
       FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?Set FIELD_ENCRYPTION_KEY before starting compose}
@@ -45,6 +46,8 @@ services:
       INTERNAL_ALLOWED_IPS: ${INTERNAL_ALLOWED_IPS:-127.0.0.1,::1}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      AMAP_API_KEY: ${AMAP_API_KEY:-}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       LLM_ALLOWED_HOSTS: ${LLM_ALLOWED_HOSTS:-}
       SEARCH_WEBHOOK_ALLOWED_HOSTS: ${SEARCH_WEBHOOK_ALLOWED_HOSTS:-}
@@ -94,7 +97,9 @@ services:
         condition: service_started
       redis:
         condition: service_healthy
-    # 不暴露宿主端口，统一由 gateway 的 /api 反代
+    # B 端页面入口仅开放给本机浏览器；网关仍代理 /api。
+    ports:
+      - "127.0.0.1:${AGENCY_WEB_PORT:-8081}:8080"
     restart: unless-stopped
 
   # ---------- 统一入口网关 Nginx（动静分离 + 多实例负载 + 代理） ----------
@@ -102,9 +107,11 @@ services:
     build:
       context: ..
       dockerfile: deploy/nginx/Dockerfile
+      args:
+        VITE_ADMIN_WEB_URL: ${VITE_ADMIN_WEB_URL:-http://127.0.0.1:8081}
     image: spro-gateway:latest
     ports:
-      - "${GATEWAY_PORT:-8080}:80"
+      - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"
     depends_on:
       node-api:
         condition: service_started
