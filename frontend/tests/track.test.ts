@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * track 埋点：字段完整、时间戳格式、非法输入不发送。
- * track.ts 模块加载时就读 sessionStorage / 注册 pagehide，且依赖 config.ts 的
- * Capacitor 与共享包 configureAuth —— 用 vi.mock 在加载前替换掉 session/config 副作用。
+ * track.ts 模块加载时就读 sessionStorage / 注册 pagehide。
+ * 用 vi.mock 在加载前替换 session 和 config，隔离共享鉴权包的初始化。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

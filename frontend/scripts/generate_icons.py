@@ -10,7 +10,6 @@
   3. frontend/public/icons/*.svg           可独立使用的 SVG 素材
   4. frontend/public/favicon.svg           站点图标
   5. docs/design/图标系统预览.html          可视化预览与规范说明
-  6. Android mipmap-* 桌面图标 PNG + vector 前景/背景 + colors.xml
 
 设计约束：
   - 24x24 viewBox，2px 安全边距（内容控制在 3~21）
@@ -35,7 +34,6 @@ SVG_DIR = FRONTEND / "public" / "icons"
 PUBLIC_DIR = FRONTEND / "public"
 AGENCY_PUBLIC_DIR = FRONTEND / "agency-web" / "public"
 PREVIEW_HTML = ROOT / "docs" / "design" / "图标系统预览.html"
-ANDROID_RES = FRONTEND / "android" / "app" / "src" / "main" / "res"
 
 BRAND = "#25582c"
 BRAND_DARK = "#1a4421"
@@ -791,190 +789,12 @@ def generate_favicon() -> None:
     write_text(AGENCY_PUBLIC_DIR / "favicon.svg", content)
 
 
-def generate_android() -> None:
-    """生成 Android 桌面图标：PNG（各密度）+ adaptive 前景 vector + 品牌色。"""
-    try:
-        from PIL import Image, ImageDraw
-    except ImportError:
-        print("[skip] PIL 未安装，跳过 Android 图标生成")
-        return
-
-    densities = {
-        "mdpi": 48,
-        "hdpi": 72,
-        "xhdpi": 96,
-        "xxhdpi": 144,
-        "xxxhdpi": 192,
-    }
-
-    def draw_mark(draw: ImageDraw.ImageDraw, box: tuple[float, float, float, float], fill: str) -> None:
-        """在 box 内绘制山峦 + 路径 + 太阳标记。"""
-        x0, y0, x1, y1 = box
-        w = x1 - x0
-        h = y1 - y0
-        s = min(w, h)
-
-        def pt(x: float, y: float) -> tuple[float, float]:
-            return (x0 + x / 64 * s, y0 + y / 64 * s)
-
-        lw = max(2, int(round(4.2 / 64 * s)))
-        # 山峦轮廓
-        points = [pt(11, 45), pt(26, 23), pt(35, 36), pt(40, 29), pt(52, 45)]
-        draw.line(points, fill=fill, width=lw, joint="curve")
-        # 山脚步道
-        path_pts = [pt(18, 49), pt(25, 46), pt(33, 46), pt(40, 49)]
-        draw.line(path_pts, fill=fill, width=max(2, int(round(2.6 / 64 * s))), joint="curve")
-        # 太阳
-        cx, cy = pt(45, 18)
-        r = 5.4 / 64 * s
-        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill)
-        # 圆头
-        for px, py in points[1:-1]:
-            draw.ellipse((px - lw / 2, py - lw / 2, px + lw / 2, py + lw / 2), fill=fill)
-
-    for density, base in densities.items():
-        target = ANDROID_RES / f"mipmap-{density}"
-        target.mkdir(parents=True, exist_ok=True)
-        scale = 4
-        size = base * scale
-
-        # 方形图标
-        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle((0, 0, size - 1, size - 1), radius=int(size * 0.22), fill=BRAND)
-        pad = size * 0.13
-        draw_mark(d, (pad, pad, size - pad, size - pad), "#ffffff")
-        img.resize((base, base), Image.Resampling.LANCZOS).save(target / "ic_launcher.png")
-
-        # 圆形图标
-        img_round = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img_round)
-        d.ellipse((0, 0, size - 1, size - 1), fill=BRAND)
-        pad = size * 0.17
-        draw_mark(d, (pad, pad, size - pad, size - pad), "#ffffff")
-        img_round.resize((base, base), Image.Resampling.LANCZOS).save(target / "ic_launcher_round.png")
-
-        # Adaptive 前景：透明底，图形落在中间 66/108 安全区
-        fg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-        d = ImageDraw.Draw(fg)
-        pad = size * 0.25
-        draw_mark(d, (pad, pad, size - pad, size - pad), "#ffffff")
-        fg.resize((base, base), Image.Resampling.LANCZOS).save(target / "ic_launcher_foreground.png")
-
-    # adaptive 背景色与主题色
-    write_text(
-        ANDROID_RES / "values" / "ic_launcher_background.xml",
-        '<?xml version="1.0" encoding="utf-8"?>\n'
-        '<resources>\n'
-        f'    <color name="ic_launcher_background">{BRAND}</color>\n'
-        '</resources>\n',
-    )
-    write_text(
-        ANDROID_RES / "values" / "colors.xml",
-        '<?xml version="1.0" encoding="utf-8"?>\n'
-        '<resources>\n'
-        f'    <color name="colorPrimary">{BRAND}</color>\n'
-        f'    <color name="colorPrimaryDark">{BRAND_DARK}</color>\n'
-        f'    <color name="colorAccent">{ACCENT}</color>\n'
-        '</resources>\n',
-    )
-
-    # 用矢量前景替换 Capacitor 默认机器人
-    vector = f'''<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- 山峦 -->
-    <path
-        android:pathData="M27,63 L42,35 L51,49 L57,41 L77,63"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <!-- 山脚步道 -->
-    <path
-        android:pathData="M34,70 C42,65 50,65 59,70"
-        android:fillColor="#00000000"
-        android:strokeColor="{LIGHT}"
-        android:strokeWidth="3.4"
-        android:strokeLineCap="round" />
-    <!-- 太阳 -->
-    <path
-        android:pathData="M68.5,29.5 a5.5,5.5 0 1,0 0.1,0"
-        android:fillColor="{LIGHT}" />
-</vector>
-'''
-    write_text(ANDROID_RES / "drawable" / "ic_launcher_foreground.xml", vector)
-    v24 = ANDROID_RES / "drawable-v24"
-    if v24.exists():
-        write_text(v24 / "ic_launcher_foreground.xml", vector)
-
-
-def generate_splash() -> None:
-    """替换 Capacitor 默认启动图为品牌启动图。"""
-    try:
-        from PIL import Image, ImageDraw
-    except ImportError:
-        print("[skip] PIL 未安装，跳过启动图生成")
-        return
-
-    splash_sizes = {
-        "drawable": (480, 320),
-        "drawable-mdpi": (320, 480),
-        "drawable-land-mdpi": (480, 320),
-        "drawable-land-hdpi": (800, 480),
-        "drawable-land-xhdpi": (1280, 720),
-        "drawable-land-xxhdpi": (1600, 960),
-        "drawable-land-xxxhdpi": (1920, 1280),
-        "drawable-port-hdpi": (480, 800),
-        "drawable-port-xhdpi": (720, 1280),
-        "drawable-port-xxhdpi": (960, 1600),
-        "drawable-port-xxxhdpi": (1280, 1920),
-    }
-
-    def mark(draw: ImageDraw.ImageDraw, box: tuple[float, float, float, float], fill: str) -> None:
-        x0, y0, x1, y1 = box
-        s = min(x1 - x0, y1 - y0)
-
-        def pt(x: float, y: float) -> tuple[float, float]:
-            return (x0 + x / 64 * s, y0 + y / 64 * s)
-
-        lw = max(2, int(round(4.2 / 64 * s)))
-        points = [pt(11, 45), pt(26, 23), pt(35, 36), pt(40, 29), pt(52, 45)]
-        draw.line(points, fill=fill, width=lw, joint="curve")
-        draw.line([pt(18, 49), pt(25, 46), pt(33, 46), pt(40, 49)],
-                  fill=fill, width=max(2, int(round(2.6 / 64 * s))), joint="curve")
-        cx, cy = pt(45, 18)
-        r = 5.4 / 64 * s
-        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill)
-        for px, py in points[1:-1]:
-            draw.ellipse((px - lw / 2, py - lw / 2, px + lw / 2, py + lw / 2), fill=fill)
-
-    for folder, (w, h) in splash_sizes.items():
-        target_dir = ANDROID_RES / folder
-        target_dir.mkdir(parents=True, exist_ok=True)
-        scale = 2
-        img = Image.new("RGB", (w * scale, h * scale), "#f8faf9")
-        d = ImageDraw.Draw(img)
-        cx, cy = w * scale / 2, h * scale / 2
-        radius = min(min(w, h) * 0.17, 120) * scale
-        d.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=LIGHT)
-        side = min(min(w, h) * 0.3, 180) * scale
-        mark(d, (cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2), BRAND)
-        img.resize((w, h), Image.Resampling.LANCZOS).save(target_dir / "splash.png", optimize=True)
-
-
 def main() -> None:
     data = generate_json()
     generate_component()
     generate_svg_assets(data)
     generate_favicon()
     generate_preview(data)
-    generate_android()
-    generate_splash()
     print(f"[ok] {len(ICONS)} icons generated")
     print(f"[ok] JSON      -> {ICON_JSON}")
     print(f"[ok] Component -> {ICON_COMPONENT}")

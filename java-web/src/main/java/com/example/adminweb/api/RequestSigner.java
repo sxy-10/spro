@@ -14,7 +14,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Component;
 
 /**
- * Java 版 HMAC 签名器（与 Android 的 OkHttp 拦截器逐字节一致，见规范 §6.1）。
+ * Java 版 HMAC 签名器（遵循 Node API 的签名约定）。
  *
  * <pre>
  * message = METHOD \n /v1/完整路径(含query) \n X-Timestamp \n X-Nonce \n SHA256(body)
@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class RequestSigner {
 
-    /** 时间戳格式必须与 Node / Android 完全一致，差一个字符签名就挂。 */
+    /** 时间戳格式必须与 Node API 一致。 */
     private static final DateTimeFormatter TIMESTAMP_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
 

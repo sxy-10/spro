@@ -4,28 +4,16 @@
  *
  * 鉴权实现已迁移至根目录 shared-auth/ 共享包（与 Web 管理端共用同一份），
  * 本文件只做两件事：
- * 1. 计算 C 端专属 BaseURL（Vite env / Capacitor 原生平台）；
+ * 1. 从 Vite 环境变量读取 C 端专属 BaseURL；
  * 2. 启动时把配置注入共享包（configureAuth），并保留 AUTH_CONFIG 常量供组件读取。
  * 换 Mock / 换真实地址只动 .env，不动任何业务代码。
  */
-import { Capacitor } from '@capacitor/core';
 import { configureAuth, hydrateSession } from '../../../shared-auth/index.js';
 
 const stripTrailingSlash = (value: string) => value.replace(/\/+$/, '');
 
-/** 动态计算后端根地址（不含 /v1）。 */
-const resolveApiOrigin = (): string => {
-  if (import.meta.env.VITE_API_BASE_URL) {
-    return stripTrailingSlash(import.meta.env.VITE_API_BASE_URL);
-  }
-  if (Capacitor.isNativePlatform()) {
-    const customHost = localStorage.getItem('travel_api_base_url');
-    return stripTrailingSlash(customHost || 'http://10.0.2.2:3001');
-  }
-  return '';
-};
-
-export const API_ORIGIN = resolveApiOrigin();
+/** 后端根地址（不含 /v1），默认同源。 */
+export const API_ORIGIN = stripTrailingSlash(import.meta.env.VITE_API_BASE_URL || '');
 
 /** 所有接口统一挂在 /v1 下 */
 export const API_PREFIX = '/v1';
@@ -39,7 +27,7 @@ export const API_BASE_URL = `${API_ORIGIN}${API_PREFIX}`;
  * dev 默认 5174（vite dev），打包进 Spring Boot 静态资源后同源 8080，可用 VITE_ADMIN_WEB_URL 覆盖。
  */
 export const ADMIN_WEB_URL = stripTrailingSlash(
-  import.meta.env.VITE_ADMIN_WEB_URL || (Capacitor.isNativePlatform() ? 'http://10.0.2.2:8080' : 'http://localhost:5174')
+  import.meta.env.VITE_ADMIN_WEB_URL || 'http://localhost:5174'
 );
 
 /**

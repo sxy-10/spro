@@ -1,8 +1,8 @@
 # 智能旅游规划平台 · 前后端分离
 
-Node/Express/TypeScript 业务 API（唯一写库方）+ MySQL(MariaDB) + Java Spring Boot BFF（承载 B 端旅行社 + 平台方 Web）+ C 端 Capacitor Android App。
+Node/Express/TypeScript 业务 API（唯一写库方）+ MySQL(MariaDB) + Java Spring Boot BFF（承载 B 端旅行社 + 平台方 Web）+ C 端游客 Web。
 
-> 三端职责、服务边界与实施步骤见 **`docs/三端实施方案.md`（v3）**。
+> `docs/三端实施方案.md`（v3）记录了早期的实施方案。
 > B 端/平台方已定为 **React SPA，源码在 `java-web/agency-web`**，由 Spring Boot **同源托管**（`:8080`），`java -jar` 一个包即可运行。
 本仓库当前完成度：**前后端已打通并联调通过**（19/20 冒烟断言，唯一未过项为演示数据中已无待确认订单）。
 
@@ -12,11 +12,10 @@ Node/Express/TypeScript 业务 API（唯一写库方）+ MySQL(MariaDB) + Java S
 backend/          Node/Express/TS 业务 API，唯一写库方，监听 :3001
 java-web/         Spring Boot 3.3 BFF + B端/平台方 SPA（一个 jar）
   └─ agency-web/  React 18 + Vite + Ant Design 源码（原 frontend/agency-web 迁入）
-Android/          C 端 Capacitor Android 工程（Android Studio 打开此目录）
 database/         SQL 迁移脚本 01→15（含日志与秒杀窗口）
 deploy/           docker-compose（mysql/redis/kafka）+ Kafka topic 初始化 + 可选 nginx.conf
 docs/             三端实施方案、specs/API_V1.md、plan/ 分工与交接
-frontend/src/     C 端 React 客户端源码
+frontend/         C 端游客 Web（React + Vite）
 shared-auth/      C 端客户端使用的共享认证代码
 ```
 
@@ -111,6 +110,10 @@ cd java-web/agency-web && npm run dev            # 前端 :5174，vite 把 /api 
 浏览器只持 `JSESSIONID` 与 `XSRF-TOKEN` 两个 Cookie，不保存任何 token，也不做 HMAC 签名。
 
 > B 端 SPA 源码统一在 `java-web/agency-web`；旧 `frontend/agency-web` 已迁入新工程并通过验收，**现已删除，不再保留**（历史记录中的旧路径仅作来源说明）。
+
+### 5. C 端游客 Web（`frontend`）
+
+在仓库根目录运行 `npm run install:frontend` 和 `npm run dev:frontend`，打开 http://localhost:5173。开发服务器默认把 `/v1` 请求代理到本地 Node API。生产构建使用 `npm --prefix frontend run build`，产物位于 `frontend/dist`。
 
 ## 演示账号（密码均为 `Admin@2026`）
 

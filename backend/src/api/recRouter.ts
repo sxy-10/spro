@@ -19,7 +19,7 @@
  * 为什么本接口自己写 res.json 而不走 reply()：
  *   core.ts 的 serialize() 会把驼峰 key 改成下划线（itemId → item_id），
  *   而 J5 接缝冻结的字段名是 itemId / title / coverUrl / score / reason（camelCase），
- *   前端与 Android 壳都按驼峰取值，所以这里刻意绕过 serialize，保持契约不变。
+ *   游客 Web 前端按驼峰取值，所以这里绕过 serialize 以保留接口字段名。
  */
 import { Router, type RequestHandler } from 'express';
 import { RowDataPacket } from 'mysql2/promise';

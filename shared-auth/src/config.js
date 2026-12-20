@@ -2,7 +2,7 @@
  * shared-auth · 全局配置
  *
  * 跨端共享的鉴权包唯一配置入口：
- * - C 端（frontend/src/lib/config.ts）在模块加载时调用 configureAuth() 注入 Vite/Capacitor 计算出的 BaseURL；
+ * - C 端（frontend/src/lib/config.ts）在模块加载时调用 configureAuth() 注入 Vite 配置的 BaseURL；
  * - Web 管理端（prototype）由 web.js 读取 localStorage 的 web_api_base 后注入。
  * 所有配置项都是「运行时可变」，http/session 模块在每次请求时读取，避免 import 时序问题。
  */

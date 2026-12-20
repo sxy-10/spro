@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core';
 import type { ExploreMapPin } from '../types';
 
 export type Location = [number,number];
@@ -62,16 +61,7 @@ export function searchAMap(sdk:AMapApi, value:string, mode:'search'|'getDetails'
 type MapWindow=Window & { AMap?:AMapApi; _AMapSecurityConfig?:{securityJsCode:string} };
 let pending:Promise<AMapApi>|undefined;
 type MapConfig={key?:string;security?:string};
-export async function readMapConfig():Promise<MapConfig> {
-  if (Capacitor.getPlatform()==='android') {
-    try {
-      const response=await fetch('/android-map-config.json');
-      if (response.ok) {
-        const config:MapConfig=await response.json();
-        if (config.key) return config;
-      }
-    } catch { /* Older builds can still use bundled Vite values. */ }
-  }
+export function readMapConfig():MapConfig {
   return {key:import.meta.env.VITE_AMAP_KEY?.trim(),security:import.meta.env.VITE_AMAP_SECURITY_CODE?.trim()};
 }
 

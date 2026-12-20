@@ -12,11 +12,7 @@ import { Icon } from './Icon';
  * 浏览器里 API_BASE_URL 是 '/v1'（同源，交给 Vite/Nginx 代理），
  * 此时两个值都返回 undefined，让 ImWsClient 自己用 window.location 推导即可。
  *
- * 但在 Capacitor/Android 壳里 API_BASE_URL 是 'http://10.0.2.2:3001/v1' 这样的绝对地址，
- * 而 window.location 是 https://localhost —— 若仍走自动推导，
- * WS 会去连 wss://localhost/v1/im/ws，长轮询会去打 localhost 的 /v1/im/poll，
- * 两路全废，App 里表现为"永远连不上、消息全部发送失败"。
- * 所以只要有绝对 origin，就必须显式把地址传下去。
+ * 配置 VITE_API_BASE_URL 指向独立 API 服务时，WebSocket 和长轮询都使用该服务地址。
  */
 const imEndpoints = (() => {
   const isAbsolute = /^https?:\/\//i.test(API_BASE_URL);

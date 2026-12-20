@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { loadAMap, mapPlace, readMapConfig, searchAMap, type AMapApi, type Location, type MapInstance } from '../lib/amap';
 import type { ExploreMapPin } from '../types';
 
+const mapConfig = readMapConfig();
+
 const REGIONS: Record<string, {center:Location;zoom:number}> = {
   '中国': {center:[104.0665,30.5723],zoom:11},
   '四川': {center:[103.9,30.6],zoom:10},
@@ -25,16 +27,9 @@ export function MapCanvas({region,fallbackPins,query,onSelect,onEnrich}:Props) {
   const [online,setOnline]=useState(navigator.onLine);
   const [failed,setFailed]=useState(false);
   const [retry,setRetry]=useState(0);
-  const [config,setConfig]=useState<Awaited<ReturnType<typeof readMapConfig>>>();
   const [sdk,setSdk]=useState<AMapApi>();
   const [results,setResults]=useState<ExploreMapPin[]>();
   const [searchFailed,setSearchFailed]=useState(false);
-
-  useEffect(()=>{
-    let active=true;
-    void readMapConfig().then(result=>{if(active)setConfig(result);});
-    return ()=>{active=false;};
-  },[]);
 
   useEffect(()=>{
     const update=()=>{setOnline(navigator.onLine);if(navigator.onLine)setFailed(false);};
@@ -44,11 +39,11 @@ export function MapCanvas({region,fallbackPins,query,onSelect,onEnrich}:Props) {
   },[]);
 
   useEffect(()=>{
-    if (!config?.key || !online || !container.current) return;
+    if (!mapConfig.key || !online || !container.current) return;
     const element=container.current;
     let active=true;
     let view:MapInstance | undefined;
-    void loadAMap(config).then(api=>{
+    void loadAMap(mapConfig).then(api=>{
       if(!active) return;
       view=new api.Map(element,{
         ...REGIONS['中国'],viewMode:'2D',isHotspot:true,features:['bg','road','building','point']
@@ -72,7 +67,7 @@ export function MapCanvas({region,fallbackPins,query,onSelect,onEnrich}:Props) {
       view?.destroy();
       setSdk(undefined);
     };
-  },[config,online,retry]);
+  },[online,retry]);
 
   useEffect(()=>{
     const target=REGIONS[region] ?? REGIONS['中国'];
@@ -90,7 +85,7 @@ export function MapCanvas({region,fallbackPins,query,onSelect,onEnrich}:Props) {
     return ()=>{active=false;};
   },[query,sdk,region]);
 
-  const fallback=!online || Boolean(config && !config.key) || failed;
+  const fallback=!online || !mapConfig.key || failed;
   return <>
     <div ref={container} className="explore-sdk-map" aria-label="高德地图" hidden={fallback} />
     {fallback ? <div className="explore-place-list">

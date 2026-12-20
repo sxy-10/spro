@@ -6,7 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 签名固定向量测试：这一条挂了，说明与 Node / Android 的实现已经不一致，联调必然 403。
+ * 使用 Node API 的固定向量验证 Java 签名结果。
  * 期望值由 Node 侧同算法独立算出（Python hashlib/hmac 交叉验证），不是自我循环。
  */
 class RequestSignerTest {

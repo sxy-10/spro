@@ -7,8 +7,6 @@
  * 有数据就渲染，请求失败就整块不显示——推荐是加分项，不能因为它让探索页开天窗。
  *
  * 挂载点：ExploreScreen 底部抽屉「看看大家的收藏夹」上方（见 docs/plan/推荐挂载点.md）。
- * 注意：S5 实际交付是 Capacitor 壳 + React 前端，不是 Kotlin 原生，
- * 所以 J5 写的 RecSection.kt 在本仓库落到 RecSection.tsx，逻辑一一对应。
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { request } from '../lib/http';
