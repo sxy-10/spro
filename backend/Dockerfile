@@ -33,6 +33,7 @@ WORKDIR /app
 
 # 只带运行所需：编译产物 + 完整 node_modules（含 file:.. 软链的解析目标）
 COPY --from=build /build/backend/dist ./dist
+COPY backend/src/db/lua ./dist/db/lua
 COPY --from=build /build/backend/node_modules ./node_modules
 COPY --from=build /build/backend/package.json ./package.json
 # One-off field migration for an existing volume, invoked with application writers stopped.

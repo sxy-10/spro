@@ -74,6 +74,7 @@ services:
       - ../database/41_sensitive_fields.sql:/docker-entrypoint-initdb.d/41_sensitive_fields.sql:ro
       # 棒5 / 板块7：分块上传会话与分片记录（秒传/断点续传/乱序重组）
       - ../database/42_chunk_upload.sql:/docker-entrypoint-initdb.d/42_chunk_upload.sql:ro
+      - ./demo-featured-routes.sql:/docker-entrypoint-initdb.d/43_demo_featured_routes.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\""]
       interval: 5s
@@ -86,7 +87,7 @@ services:
     image: redis:7.4-alpine
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:

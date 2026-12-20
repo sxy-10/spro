@@ -123,3 +123,16 @@ rm -rf java-web/target
 | 守护自愈 | 未实测：只有在 Node/Java 均健康且 Docker 可用后才能做 kill/restart 验证 |
 
 本文件只记录已发生的事实；未执行项不得写成“已通过”。
+
+
+## Docker 彩排入口
+
+Windows 上从仓库根目录运行两份 Compose 文件。默认 C 端是 `http://127.0.0.1:8080/`，B 端是 `http://127.0.0.1:8081/login`。首次使用空 MySQL 数据卷时，初始化脚本会为首页三条带封面的线路准备演示库存。MySQL 和 Redis 的宿主端口可分别用 `MYSQL_HOST_PORT` 和 `REDIS_HOST_PORT` 覆盖。
+
+如果演示需要高德地图，把 Web 地图配置放在本机 `frontend/.env.local`，并用下面的命令构建网关。配置文件通过 BuildKit 挂载，地图 SDK 所需的 `VITE_` 值会随浏览器脚本交付。
+
+```powershell
+docker build --no-cache --secret id=frontend-vite-env,src=frontend/.env.local --build-arg VITE_ADMIN_WEB_URL=http://127.0.0.1:8081 -f deploy/nginx/Dockerfile -t spro-gateway:latest .
+```
+
+地图版网关构建完成后，用 `docker compose ... up --no-build` 复用该镜像。首次启动前先构建 Node 和 Java 镜像。
