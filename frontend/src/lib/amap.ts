@@ -61,8 +61,20 @@ export function searchAMap(sdk:AMapApi, value:string, mode:'search'|'getDetails'
 type MapWindow=Window & { AMap?:AMapApi; _AMapSecurityConfig?:{securityJsCode:string} };
 let pending:Promise<AMapApi>|undefined;
 type MapConfig={key?:string;security?:string};
-export function readMapConfig():MapConfig {
-  return {key:import.meta.env.VITE_AMAP_KEY?.trim(),security:import.meta.env.VITE_AMAP_SECURITY_CODE?.trim()};
+export async function readMapConfig(signal?:AbortSignal):Promise<MapConfig> {
+  const bundled={key:import.meta.env.VITE_AMAP_KEY?.trim(),security:import.meta.env.VITE_AMAP_SECURITY_CODE?.trim()};
+  if (bundled.key) return bundled;
+  try {
+    const response=await fetch('/web-map-config.json',{cache:'no-store',signal});
+    if (!response.ok) return bundled;
+    const config:MapConfig|null=await response.json();
+    return {
+      key:typeof config?.key==='string' ? config.key.trim() : undefined,
+      security:typeof config?.security==='string' ? config.security.trim() : undefined
+    };
+  } catch {
+    return bundled;
+  }
 }
 
 export function loadAMap({key,security}:MapConfig):Promise<AMapApi> {

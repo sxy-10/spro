@@ -1,4 +1,5 @@
 -- Docker demo catalog for the three routes with bundled covers in the tourist app.
+SET NAMES utf8mb4;
 USE travel_agent_db;
 START TRANSACTION;
 

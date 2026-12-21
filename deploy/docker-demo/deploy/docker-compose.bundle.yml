@@ -1,0 +1,40 @@
+services:
+  mysql:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  kafka-2:
+    ports: !reset []
+  kafka-3:
+    ports: !reset []
+  elasticsearch:
+    image: spro-demo-elasticsearch:8.13.4
+    ports: !reset []
+    entrypoint: !reset null
+  node-api:
+    image: spro-demo-node-api:1
+    build: !reset null
+    volumes:
+      - demo_uploads:/app/uploads
+      - ../backend/scripts/seedDemo.ts:/app/scripts/seedDemo.ts:ro
+      - ../backend/scripts/bootstrap-search.cjs:/app/scripts/bootstrap-search.cjs:ro
+  java-bff:
+    image: spro-demo-java-bff:1
+    build: !reset null
+    environment:
+      APP_NODE_READ_TIMEOUT: 10s
+    volumes: !reset []
+  gateway:
+    image: spro-demo-gateway:2
+    build: !reset null
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - type: bind
+        source: ${DEMO_MAP_CONFIG_FILE:?Set by start-demo.ps1}
+        target: /usr/share/nginx/html/web-map-config.json
+        read_only: true
+
+volumes:
+  demo_uploads:

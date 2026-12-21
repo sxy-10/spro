@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { loadAMap, mapPlace, readMapConfig, searchAMap, type AMapApi, type Location, type MapInstance } from '../lib/amap';
 import type { ExploreMapPin } from '../types';
 
-const mapConfig = readMapConfig();
-
 const REGIONS: Record<string, {center:Location;zoom:number}> = {
   '中国': {center:[104.0665,30.5723],zoom:11},
   '四川': {center:[103.9,30.6],zoom:10},
@@ -27,9 +25,18 @@ export function MapCanvas({region,fallbackPins,query,onSelect,onEnrich}:Props) {
   const [online,setOnline]=useState(navigator.onLine);
   const [failed,setFailed]=useState(false);
   const [retry,setRetry]=useState(0);
+  const [mapConfig,setMapConfig]=useState<Awaited<ReturnType<typeof readMapConfig>>>();
   const [sdk,setSdk]=useState<AMapApi>();
   const [results,setResults]=useState<ExploreMapPin[]>();
   const [searchFailed,setSearchFailed]=useState(false);
+
+  useEffect(()=>{
+    const controller=new AbortController();
+    void readMapConfig(controller.signal).then(config=>{
+      if (!controller.signal.aborted) setMapConfig(config);
+    });
+    return ()=>controller.abort();
+  },[]);
 
   useEffect(()=>{
     const update=()=>{setOnline(navigator.onLine);if(navigator.onLine)setFailed(false);};
@@ -39,7 +46,7 @@ export function MapCanvas({region,fallbackPins,query,onSelect,onEnrich}:Props) {
   },[]);
 
   useEffect(()=>{
-    if (!mapConfig.key || !online || !container.current) return;
+    if (!mapConfig?.key || !online || !container.current) return;
     const element=container.current;
     let active=true;
     let view:MapInstance | undefined;
@@ -67,7 +74,7 @@ export function MapCanvas({region,fallbackPins,query,onSelect,onEnrich}:Props) {
       view?.destroy();
       setSdk(undefined);
     };
-  },[online,retry]);
+  },[mapConfig,online,retry]);
 
   useEffect(()=>{
     const target=REGIONS[region] ?? REGIONS['中国'];
@@ -85,7 +92,7 @@ export function MapCanvas({region,fallbackPins,query,onSelect,onEnrich}:Props) {
     return ()=>{active=false;};
   },[query,sdk,region]);
 
-  const fallback=!online || !mapConfig.key || failed;
+  const fallback=!online || Boolean(mapConfig && !mapConfig.key) || failed;
   return <>
     <div ref={container} className="explore-sdk-map" aria-label="高德地图" hidden={fallback} />
     {fallback ? <div className="explore-place-list">
