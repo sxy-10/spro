@@ -14,18 +14,32 @@ sessionStorage.setItem(storageKey, sessionId);
 let buffer: Event[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+async function postBatch(batch: Event[], userId: string, retriesLeft = 2) {
+  const token = getAccessToken();
+  if (!token || String(getSession().user?.user_id) !== userId) return;
+  try {
+    const response = await fetch(`${API_BASE_URL}/events`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(batch)
+    });
+    if (response.ok || (response.status < 500 && response.status !== 429)) return;
+  } catch {
+    // 网络临时失败时保留当前批次供重试。
+  }
+  if (retriesLeft > 0) {
+    setTimeout(() => void postBatch(batch, userId, retriesLeft - 1), retriesLeft === 2 ? 1000 : 4000);
+  }
+}
+
 function sendBatch() {
   clearTimeout(timer);
   timer = undefined;
-  const userId = getSession().user?.user_id;
-  const token = getAccessToken();
-  const batch = buffer.splice(0,10).filter(event => event.userId === String(userId));
+  const userId = String(getSession().user?.user_id ?? '');
+  const batch = buffer.splice(0,10).filter(event => event.userId === userId);
   if (buffer.length) timer = setTimeout(sendBatch, 0);
-  if (!batch.length || !token) return;
-  void fetch(`${API_BASE_URL}/events`, {
-    method:'POST', keepalive:true, headers:{'Content-Type':'application/json', Authorization:`Bearer ${token}`},
-    body:JSON.stringify(batch)
-  }).catch(() => {});
+  if (batch.length) void postBatch(batch, userId);
 }
 
 export function track(eventType: EventType, itemType: string, itemId: string | number, extra?: SafeExtra) {

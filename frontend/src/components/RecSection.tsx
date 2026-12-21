@@ -33,15 +33,25 @@ interface RecHomeResponse {
 }
 
 interface RecSectionProps {
-  /** 点击推荐项：跳去和智能体规划这条线路 */
+  /** 点击推荐项后打开线路详情。 */
   onSelect?: (item: RecItem) => void;
   /** 最多展示几条，默认 6（横向滚动） */
   limit?: number;
   /** 区块标题：首页热门区块传「热门推荐」，默认「为你推荐」 */
   title?: string;
+  layout?: 'strip' | 'grid';
 }
 
-export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, title = '为你推荐' }) => {
+const recommendationTypes = {
+  profile: { label: '个性推荐', icon: 'sparkles' },
+  hot: { label: '热门推荐', icon: 'flame' }
+} as const;
+
+function recommendationType(item: RecItem): keyof typeof recommendationTypes {
+  return item.rank || item.reason === '热门推荐' ? 'hot' : 'profile';
+}
+
+export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, title = '为你推荐', layout = 'strip' }) => {
   const [items, setItems] = useState<RecItem[]>([]);
   const [label, setLabel] = useState('热门推荐');
   const [loading, setLoading] = useState(true);
@@ -93,9 +103,10 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, tit
     return ()=>observer.disconnect();
   },[items,limit]);
 
+  const sectionClass = layout === 'grid' ? 'rec-section rec-section-grid' : 'rec-section';
   if (loading) {
     return (
-      <div className="rec-section" aria-busy="true">
+      <div className={sectionClass} aria-busy="true">
         <div className="rec-section-head">
           <span className="rec-title">{title}</span>
         </div>
@@ -111,50 +122,67 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, tit
   if (items.length === 0) return null;
 
   const visible = items.slice(0, limit);
+  const renderCard = (item: RecItem) => {
+    const type = recommendationType(item);
+    const { label: category, icon } = recommendationTypes[type];
+    return (
+      <button
+        key={item.itemId}
+        type="button"
+        className={`rec-card rec-tone-${type}`}
+        onClick={() => {
+          track('click', 'PRODUCT', item.itemId, { source: 'recommendation' });
+          onSelect?.(item);
+        }}
+        title={`${item.title} · ${item.reason}`}
+      >
+        <span className="rec-cover">
+          {item.rank ? (
+            <span
+              className={`rec-rank-badge${item.rank <= 3 ? ' is-top' : ''}`}
+              aria-label={`热门第 ${item.rank} 名`}
+            >
+              {item.rank}
+            </span>
+          ) : null}
+          {item.coverUrl ? (
+            <img src={item.coverUrl} alt="" loading="lazy" decoding="async" />
+          ) : (
+            <span className="rec-cover-fallback" aria-hidden="true">🧭</span>
+          )}
+        </span>
+        <span className="rec-card-body">
+          <span className="rec-card-title">{item.title}</span>
+          <span className="rec-card-footer">
+            <span className="rec-card-reason">
+              <Icon name={icon} size={12} /> {category}
+            </span>
+            <span className="rec-card-arrow" aria-hidden="true">
+              <Icon name="arrow-right" size={13} />
+            </span>
+          </span>
+        </span>
+      </button>
+    );
+  };
 
   return (
-    <div className="rec-section" ref={section}>
+    <div className={sectionClass} ref={section}>
       <div className="rec-section-head">
         <span className="rec-title">{title}</span>
-        <span className="rec-reason-tag">{label}</span>
+        {layout === 'strip' && label !== title && <span className="rec-reason-tag">{label}</span>}
       </div>
-      <div className="rec-track">
-        {visible.map((item) => (
-          <button
-            key={item.itemId}
-            type="button"
-            className="rec-card"
-            onClick={() => {track('click','PRODUCT',item.itemId,{source:'recommendation'});onSelect?.(item);}}
-            title={`${item.title} · ${item.reason}`}
-          >
-            <span className="rec-cover">
-              {/* S5：热榜排名徽标（rank 由后端从 rec:hot 倒序编号，从 1 开始） */}
-              {item.rank ? (
-                <span
-                  className={`rec-rank-badge${item.rank <= 3 ? ' is-top' : ''}`}
-                  aria-label={`热门第 ${item.rank} 名`}
-                >
-                  {item.rank}
-                </span>
-              ) : null}
-              {item.coverUrl ? (
-                <img src={item.coverUrl} alt="" loading="lazy" decoding="async" />
-              ) : (
-                <span className="rec-cover-fallback" aria-hidden="true">🧭</span>
-              )}
-            </span>
-            <span className="rec-card-body">
-              <span className="rec-card-title">{item.title}</span>
-              <span className="rec-card-footer">
-                <span className="rec-card-reason">{item.reason}</span>
-                <span className="rec-card-arrow" aria-hidden="true">
-                  <Icon name="arrow-right" size={13} />
-                </span>
-              </span>
-            </span>
-          </button>
-        ))}
-      </div>
+      {layout === 'grid' ? (['profile', 'hot'] as const).map(type => {
+        const group = visible.filter(item => recommendationType(item) === type);
+        if (!group.length) return null;
+        const { label: category, icon } = recommendationTypes[type];
+        return (
+          <section className={`rec-group rec-tone-${type}`} key={type} aria-label={category}>
+            <h3 className="rec-group-heading"><Icon name={icon} size={17} /> {category}</h3>
+            <div className="rec-track">{group.map(renderCard)}</div>
+          </section>
+        );
+      }) : <div className="rec-track">{visible.map(renderCard)}</div>}
     </div>
   );
 };

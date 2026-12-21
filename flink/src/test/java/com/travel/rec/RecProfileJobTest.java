@@ -134,7 +134,7 @@ class RecProfileJobTest {
     @Test
     @DisplayName("热门榜解析：同一条埋点产出 (itemId, weight)，与画像分支口径一致")
     void parseItemWeightMatchesProfileBranch() {
-        String raw = "{\"userId\":\"7\",\"itemId\":\"45\",\"eventType\":\"favorite\","
+        String raw = "{\"userId\":\"7\",\"itemType\":\"travel_product\",\"itemId\":\"45\",\"eventType\":\"favorite\","
                 + "\"ts\":\"2026-12-13T10:00:00.000Z\",\"sessionId\":\"s1\"}";
 
         Tuple2<String, Double> parsed = RecProfileJob.parseItemWeight(raw, new ObjectMapper());
@@ -143,6 +143,14 @@ class RecProfileJobTest {
         assertEquals("45", parsed.f0);
         assertEquals(4.0, parsed.f1, 1e-9);
         assertNull(RecProfileJob.parseItemWeight("{\"eventType\":\"click\"}", new ObjectMapper()));
+    }
+
+    @Test
+    void pointOfInterestNeverContributesToRouteRanking() {
+        String poi = "{\"userId\":\"7\",\"itemType\":\"POI\",\"itemId\":\"45\",\"eventType\":\"favorite\"}";
+        ObjectMapper mapper = new ObjectMapper();
+        assertNull(RecProfileJob.parseEvent(poi, mapper));
+        assertNull(RecProfileJob.parseItemWeight(poi, mapper));
     }
 
     private static Map<String, Double> itemScore(String itemId, double score) {

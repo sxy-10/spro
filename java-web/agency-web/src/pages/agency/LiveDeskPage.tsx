@@ -288,7 +288,8 @@ export default function LiveDeskPage() {
       imStore.mergeIncomingMessage(msg)
       setLastActive((prev) => ({ ...prev, [convId]: Date.now() }))
       if (convId === activeConvRef.current) {
-        client.sendAck(convId, msg.seq)
+        const lastSeq = imStore.getLastSeq(convId)
+        if (lastSeq > 0) client.sendAck(convId, lastSeq)
       } else {
         setUnread((prev) => ({ ...prev, [convId]: (prev[convId] ?? 0) + 1 }))
       }

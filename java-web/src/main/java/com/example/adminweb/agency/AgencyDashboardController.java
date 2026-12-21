@@ -2,7 +2,6 @@ package com.example.adminweb.agency;
 
 import com.example.adminweb.api.NodeApiClient;
 import com.example.adminweb.api.NodeApiException;
-import com.example.adminweb.internal.InternalApiClient;
 import com.example.adminweb.web.ApiResult;
 import com.example.adminweb.web.Sessions;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,11 +27,8 @@ public class AgencyDashboardController {
     private static final Logger log = LoggerFactory.getLogger(AgencyDashboardController.class);
 
     private final NodeApiClient node;
-    private final InternalApiClient internal;
-
-    public AgencyDashboardController(NodeApiClient node, InternalApiClient internal) {
+    public AgencyDashboardController(NodeApiClient node) {
         this.node = node;
-        this.internal = internal;
     }
 
     @GetMapping("/api/agency/dashboard")
@@ -43,8 +39,8 @@ public class AgencyDashboardController {
     /**
      * 大屏只读预聚合（S4，D9 口径）。
      *
-     * <p>S3 阶段这里是"每次读都现算"，S4 换成读 Redis 的 {@code dashboard:preagg}：
-     * 数字由 {@code dashboard-preagg} 定时任务每 5 分钟覆盖写，前端只轮询这份快照。
+     * <p>{@code dashboard-preagg} 定时任务每 5 分钟写入各机构和平台的 Redis 快照，
+     * Node 根据登录用户返回对应快照，前端只轮询这份数据。
      * 因此<b>关掉预聚合任务</b>后 {@code generated_at} 与四个数字一起停住 —— 这正是验收判据
      * 「停掉预聚合任务数字停更，恢复后继续更新」要看到的现象。
      *
@@ -57,12 +53,11 @@ public class AgencyDashboardController {
      */
     @GetMapping("/api/agency/dashboard-metrics")
     public ApiResult<Map<String, Object>> dashboardMetrics(HttpServletRequest request) {
-        // 预聚合不是公开数据：大屏仍要求登录，只是数据源从"现算"换成"读快照"
-        Sessions.requireToken(request);
+        String token = Sessions.requireToken(request);
 
         JsonNode preagg;
         try {
-            preagg = internal.dashboardPreagg();
+            preagg = node.get("/v1/stats/preagg", token);
         } catch (NodeApiException e) {
             if (e.httpStatus() == 404 || e.code() == 20016) {
                 // Redis 里还没有 dashboard:preagg：任务未跑过或刚被清空

@@ -1,72 +1,38 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Icon } from './Icon';
-import { RecSection, type RecItem } from './RecSection';
+import { RecSection } from './RecSection';
+import type { RouteDetailItem } from './ExploreRouteDetail';
 
-/** 精选案例展示项元数据 */
-export interface ShowcaseRouteItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  badge: string;
-  destination: string;
-  days: number;
-  spotsCount: number;
-  judgeHighlight: string;
-}
-
-/** 默认精选案例清单（含爆款：科隆一日城市漫步） */
-export const DEFAULT_SHOWCASE_ROUTES: readonly ShowcaseRouteItem[] = [
-  {
-    id: 'cologne_1day',
-    title: '科隆一日城市漫步',
-    subtitle: '一天 · 9 个地点',
-    badge: '科隆 · 一日游',
-    destination: '科隆',
-    days: 1,
-    spotsCount: 9,
-    judgeHighlight: '适合步行游览'
-  }
-] as const;
+const daliRoute: RouteDetailItem = {
+  itemId: '1',
+  title: '云南大理丽江5日沉浸风情游',
+  coverUrl: '/route-covers/dali-lijiang.png'
+};
 
 export interface PlanScreenProps {
-  /** 顶部快捷新建：点击右上角「+ 新建」直接唤起智能体开启新行程定制 */
+  /** 顶部「新建行程」按钮。 */
   onQuickNewPlanClick?: () => void;
-  /** 标语文案与灵感卡片：展示如「科隆一日城市漫步」等精选案例，点击卡片直接切入方案生成流程 */
-  onSelectShowcaseRoute?: (route: ShowcaseRouteItem) => void;
   /** 双核心行动入口之一：「输入目的地，创建行程」一键跳转到【智能体】对话页，引导用户输入行程诉求 */
   onInputDestinationClick?: () => void;
   /** 双核心行动入口之二：「导入行程，检查硬伤 (行程判官)」调起判官算法，自动发送行程诊断指令 */
   onAuditItineraryClick?: () => void;
   /** 兼容历史属性别名 */
   onCreatePlanClick?: () => void;
-  /** S5：点击「热门推荐」里的线路 → 交给智能体出方案（由 App 注入） */
-  onSelectRecommendation?: (item: RecItem) => void;
+  /** 点击首页线路卡片后打开线路详情。 */
+  onSelectRecommendation?: (item: RouteDetailItem) => void;
 }
 
 export const PlanScreen: React.FC<PlanScreenProps> = ({
   onQuickNewPlanClick,
-  onSelectShowcaseRoute,
   onInputDestinationClick,
   onAuditItineraryClick,
   onCreatePlanClick,
   onSelectRecommendation
 }) => {
-  const [activeShowcaseIndex] = useState<number>(0);
-  const currentShowcase = DEFAULT_SHOWCASE_ROUTES[activeShowcaseIndex] ?? DEFAULT_SHOWCASE_ROUTES[0];
-
-  /** 处理右上角「+ 新建」点击 */
+  /** 处理右上角「新建行程」点击 */
   const handleQuickNewPlan = () => {
     if (onQuickNewPlanClick) {
       onQuickNewPlanClick();
-    } else if (onCreatePlanClick) {
-      onCreatePlanClick();
-    }
-  };
-
-  /** 处理点击精选案例灵感卡片，直接切入方案生成流程 */
-  const handleCardClick = () => {
-    if (onSelectShowcaseRoute) {
-      onSelectShowcaseRoute(currentShowcase);
     } else if (onCreatePlanClick) {
       onCreatePlanClick();
     }
@@ -83,62 +49,38 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
 
   return (
     <div className="screen-plan-container">
-      {/* 顶部快捷新建：位于右上角的「+ 新建」胶囊按钮 */}
       <div className="plan-top-action-bar">
         <button
           type="button"
           className="btn-new-capsule"
           onClick={handleQuickNewPlan}
-          aria-label="新建出行行程定制"
         >
-          <Icon name="plus" size={15} className="plus-symbol" />
-          <span>新建</span>
+          <span className="plan-new-icon"><Icon name="plus" size={16} /></span>
+          <span>新建行程</span>
         </button>
       </div>
 
-      {/* 大标语文案：从远方到楼下，都按你的品味挑过了 */}
       <div className="plan-hero-title-box">
-        <h1 className="plan-main-title">
-          从远方到楼下，都按你的品味挑过了
-        </h1>
+        <h1 className="plan-main-title">下一站，<span>去你喜欢的地方</span></h1>
       </div>
 
-      {/* 灵感卡片：展示如「科隆一日城市漫步」等精选案例，点击卡片直接切入方案生成流程 */}
-      <div
+      <button
+        type="button"
         className="plan-showcase-card"
-        onClick={handleCardClick}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            handleCardClick();
-          }
-        }}
-        aria-label={`精选案例：${currentShowcase.title}，点击立即生成方案`}
+        onClick={() => onSelectRecommendation?.(daliRoute)}
       >
-        <div className="showcase-card-header">
-          <div className="showcase-title-row">
-            <h2 className="showcase-title">{currentShowcase.title}</h2>
-            <span className="showcase-judge-score-badge">示例</span>
-          </div>
-          <div className="showcase-subtitle">{currentShowcase.subtitle}</div>
-        </div>
-
-        <div className="showcase-card-cover">
-          <div className="cover-nature-overlay">
-            <span className="cover-badge-text">{currentShowcase.badge}</span>
-          </div>
-        </div>
-
-        <div className="showcase-card-footer">
-          <div className="showcase-footer-left">
-            <Icon name="shield" size={14} className="shield-icon-mini" />
-            <span className="judge-text-mini">{currentShowcase.judgeHighlight}</span>
-          </div>
-          <span className="showcase-cutin-prompt">立即生成方案 <Icon name="arrow-right" size={13} /></span>
-        </div>
-      </div>
+        <picture className="showcase-card-cover">
+          <source media="(min-width: 720px) and (max-height: 844px)" srcSet="/route-covers/dali-three-pagodas-wide.webp" />
+          <img src="/route-covers/yunnan-dali.webp" alt="" decoding="async" />
+        </picture>
+        <span className="showcase-card-footer">
+          <span className="showcase-footer-left">
+            <span className="showcase-title">大理崇圣寺三塔</span>
+            <span className="showcase-subtitle"><Icon name="map-pin" size={14} /> 云南大理 · 大理丽江 5 日游</span>
+          </span>
+          <span className="showcase-cutin-prompt">查看线路 <Icon name="arrow-right" size={15} /></span>
+        </span>
+      </button>
 
       {/* S5：热门推荐区块（数据来自 GET /v1/rec/home，热榜 rank 由 Flink 实时写入 rec:hot） */}
       <RecSection title="热门推荐" limit={3} onSelect={onSelectRecommendation} />

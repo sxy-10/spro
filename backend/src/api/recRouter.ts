@@ -7,11 +7,11 @@
  * 端上取不到，验收第 10 条「推荐链路通」无法演示。
  *
  * 链路里的位置：
- *   埋点 → Kafka(rec.events) → Flink 10min 窗口 → Redis ZSET `rec:profile:{userId}`
+ *   埋点 → Kafka(rec.events) → Flink 10min 窗口 → Redis ZSET `rec:profile:v2:{userId}`
  *        → 本接口（读 ZSET / 回落热门）→ 前端「为你推荐」
  *
  * 数据结构（与 flink/ 作业的写入侧必须一致，见 docs/plan/推荐挂载点.md）：
- *   ZSET  rec:profile:{userId}
+ *   ZSET  rec:profile:v2:{userId}
  *          member = travel_product.id（字符串）
  *          score  = 行为加权累计（impression 0.2 / click 1 / dwell 0~5 / like 3 / favorite 4 / share 2 / order 5）
  *          TTL    = 7 天（Flink 每次窗口结束 EXPIRE 续期）
@@ -27,11 +27,11 @@ import { authenticateJwt } from '../auth/passport.js';
 import { pool } from '../db/connection.js';
 import { getRedis, redisKey } from '../db/redis.js';
 import { logger } from '../lib/logger.js';
-import { buildJobHealth, parseHotReply, type RankedHotItem } from '../rec/recHot.js';
+import { buildJobHealth, isJobStale, parseHotReply, type RankedHotItem } from '../rec/recHot.js';
 import { rateLimit, run } from './core.js';
 
 /** 与 Flink 作业 RecProfileJob 的 PROFILE_KEY_PREFIX 保持一致 */
-const PROFILE_KEY_PREFIX = 'rec:profile:';
+const PROFILE_KEY_PREFIX = 'rec:profile:v2:';
 /** 与 Flink 作业 RecProfileJob.HOT_KEY 保持一致：ZSET rec:hot，TTL 1 小时 */
 const HOT_KEY = 'rec:hot';
 /** 与 Flink 作业 RecProfileJob.HEARTBEAT_* 保持一致 */
@@ -139,14 +139,20 @@ async function loadHotProducts(limit = HOT_N): Promise<ProductRow[]> {
  *
  * 为什么先读 Redis 而不是直接查 MySQL：
  *   visitor_count 是全站历史累计，永远推同样几个商品，新上线的线路永远进不了首页；
- *   rec:hot 是"近 1 小时行为热度"，能反映今天大家在点什么。MySQL 只在 Redis 空/挂时兜底。
+ *   rec:hot 保存最近一次计算窗口的热度。窗口过期或榜单不足时，用 MySQL 补齐。
  */
 async function readHotRanking(): Promise<RankedHotItem[]> {
   const redis = getRedis();
   if (!redis) return [];
   try {
-    const flat = await redis.zrevrange(redisKey(HOT_KEY), 0, HOT_READ_LIMIT - 1, 'WITHSCORES');
-    return parseHotReply(flat);
+    const result = await redis.multi()
+      .get(redisKey(HEARTBEAT_LAST_WINDOW_KEY))
+      .zrevrange(redisKey(HOT_KEY), 0, HOT_READ_LIMIT - 1, 'WITHSCORES')
+      .exec();
+    if (!result || result.some(([error]) => error)) return [];
+    const lastWindow = result[0][1];
+    if (lastWindow === null || isJobStale(Number(lastWindow), Date.now(), HOT_WINDOW_SECONDS)) return [];
+    return parseHotReply(result[1][1] as string[]);
   } catch (error) {
     logger.warn({
       event: 'rec.hot.read_failed',
@@ -196,7 +202,7 @@ recRouter.get('/rec/home', (req, _res, next) => {
   if (items.length < HOT_N) {
     const need = HOT_N + used.size;
 
-    // 1）先读 Flink 实时热门榜（近 1 小时行为热度），排名直接来自榜单
+    // 1）先读 Flink 的最近窗口榜单，再补热门。
     const ranking = await readHotRanking();
     if (ranking.length > 0) {
       const products = await loadOnSaleProducts(ranking.map((entry) => entry.itemId));

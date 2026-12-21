@@ -148,9 +148,29 @@ button.rec-card:active {
   overflow: hidden;
 }
 
+.rec-tone-profile {
+  --rec-accent: #235b44;
+  --rec-tint: #e6f3eb;
+  --rec-accent-border: #cee5d7;
+}
+
+.rec-tone-hot {
+  --rec-accent: #8c400c;
+  --rec-tint: #fff0df;
+  --rec-accent-border: #f4d9bb;
+}
+
 .rec-card-reason {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--rec-accent);
+  background: var(--rec-tint);
   font-size: 10.5px;
-  color: #5e7064;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .rec-card-footer {
@@ -184,6 +204,90 @@ button.rec-card:active {
   background-size: 400% 100%;
   animation: rec-shimmer 1.4s ease infinite;
   border: none;
+}
+
+.rec-section-grid {
+  container-type: inline-size;
+  margin: 0 0 24px;
+}
+
+.rec-section-grid .rec-section-head {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 0 10px;
+}
+
+.rec-section-grid .rec-title {
+  font-size: clamp(18px, 2.8cqi, 23px);
+  font-weight: 750;
+}
+
+.rec-group + .rec-group {
+  margin-top: 20px;
+}
+
+.rec-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--rec-accent-border);
+  border-radius: 9px;
+  color: var(--rec-accent);
+  background: var(--rec-tint);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.rec-section-grid .rec-track {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 2cqi, 18px);
+  overflow: visible;
+  padding: 4px 0;
+}
+
+.rec-section-grid .rec-card {
+  width: 100%;
+  min-width: 0;
+  border-radius: 15px;
+}
+
+.rec-section-grid .rec-cover {
+  aspect-ratio: 16 / 10;
+  height: auto;
+}
+
+.rec-section-grid .rec-rank-badge {
+  top: 9px;
+  left: 9px;
+}
+
+.rec-section-grid .rec-card-body {
+  gap: 9px;
+  padding: clamp(9px, 1.6cqi, 15px);
+}
+
+.rec-section-grid .rec-card-title {
+  min-height: 2.6em;
+  font-size: clamp(13px, 1.8cqi, 17px);
+}
+
+.rec-section-grid .rec-card-reason {
+  font-size: 12px;
+}
+
+.rec-section-grid .rec-card-arrow {
+  flex-basis: 25px;
+  height: 25px;
+}
+
+@container (max-width: 650px) {
+  .rec-section-grid .rec-track {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

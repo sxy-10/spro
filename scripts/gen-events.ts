@@ -134,7 +134,7 @@ async function main() {
     await postBatch(events, i + 1, batches);
     sent += size;
   }
-  console.log(`完成：${sent} 条已提交。下一步：等一个 Flink 窗口（默认 600s，演示用 60s）后查 Redis rec:profile:${userId}`);
+  console.log(`完成：${sent} 条已提交。下一步：等一个 Flink 窗口（默认 600s，演示用 60s）后查 Redis rec:profile:v2:${userId}`);
 }
 
 main().catch((error) => {

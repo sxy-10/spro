@@ -68,14 +68,17 @@ eventsRouter.post('/events', (req, _res, next) => {
     userId: event.userId,
     value: JSON.stringify(event)
   }));
-  void publishRecommendationEvents(messages).catch((error: unknown) => {
+  try {
+    await publishRecommendationEvents(messages);
+  } catch (error) {
     logger.error({
       event: 'recommendation.events.publish_failed',
       count: messages.length,
       userId: authenticatedUserId ?? 'anonymous',
       message: error instanceof Error ? error.message : String(error)
     });
-  });
+    throw new ApiError(503, 50001, '推荐事件暂未接收，请稍后重试');
+  }
 
   reply(res, { accepted: events.length }, 202);
 }));

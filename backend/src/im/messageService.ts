@@ -2,6 +2,9 @@ import { PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { pool } from '../db/connection.js';
 import { ApiError } from '../api/core.js';
 
+export const CLOSED_CONVERSATION_ERROR = 20016;
+export const CLOSED_CONVERSATION_MESSAGE = '本次咨询已结束，请发起新咨询。';
+
 export async function listSince(conversationId: number, userId: number, sinceId: number) {
   return listAfter(conversationId, userId, 'id', sinceId);
 }
@@ -36,7 +39,7 @@ export async function send(
   content: string
 ) {
   const [conversations] = await conn.query<RowDataPacket[]>(
-    `SELECT c.last_message_seq
+    `SELECT c.last_message_seq, c.status
        FROM im_conversation c
        JOIN im_participant p ON p.conversation_id=c.id
       WHERE c.id=? AND p.user_id=?
@@ -53,7 +56,7 @@ export async function send(
     if (Number(existing[0].conversation_id) !== conversationId) {
       throw new ApiError(409, 20015, 'client_msg_id 已用于其他会话');
     }
-    return {
+    return { inserted: false, message: {
       message_id: String(existing[0].id),
       conversation_id: String(conversationId),
       sender_id: String(senderId),
@@ -63,7 +66,10 @@ export async function send(
       content: existing[0].content,
       status: existing[0].status,
       created_at: existing[0].created_at
-    };
+    } };
+  }
+  if (conversations[0].status === 'CLOSED') {
+    throw new ApiError(409, CLOSED_CONVERSATION_ERROR, CLOSED_CONVERSATION_MESSAGE);
   }
 //分配序号并写入
   const seq = Number(conversations[0].last_message_seq) + 1;
@@ -99,7 +105,7 @@ export async function send(
     if ((error as { code?: string }).code === 'ER_LOCK_DEADLOCK') throw error;
   }
 
-  return {
+  return { inserted: true, message: {
     message_id: String(result.insertId),
     conversation_id: String(conversationId),
     sender_id: String(senderId),
@@ -109,5 +115,5 @@ export async function send(
     content,
     status: 'SENT',
     created_at: new Date()
-  };
+  } };
 }

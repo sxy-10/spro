@@ -4,7 +4,7 @@
  * 覆盖：
  *   1) POST /v1/events 真投 count 条行为（期望 202）
  *   2) 用与 RecProfileJob 完全相同的权重表复算画像
- *   3) 写 Redis ZSET rec:profile:{userId}（模拟 Flink sink，含 7 天 TTL）
+ *   3) 写 Redis ZSET rec:profile:v2:{userId}（模拟 Flink sink，含 7 天 TTL）
  *   4) GET /v1/rec/home 比对：source=profile、顺序与分值一致
  *
  * 诚实标注：本机若无 Kafka/Flink，第 3 步是"等效替代"——
@@ -41,7 +41,7 @@ if (!token) {
 // ---- 与 RecProfileJob.weightOf 完全一致 ----
 const WEIGHT = { impression: 0.2, click: 1.0, share: 2.0, like: 3.0, favorite: 4.0, order: 5.0 };
 const dwellWeight = (s) => Math.min(5.0, Math.max(0.5, s / 10.0));
-const PROFILE_KEY = `rec:profile:${userId}`;
+const PROFILE_KEY = `rec:profile:v2:${userId}`;
 const TTL_SECONDS = 7 * 24 * 3600;
 const SESSION_ID = `s6-e2e-${Date.now()}`;
 

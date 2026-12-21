@@ -6,14 +6,14 @@ import { InterestActions } from './InterestActions';
 import { track } from '../lib/track';
 import { Icon } from './Icon';
 import { RecSection, type RecItem } from './RecSection';
-import { ExploreRouteDetail } from './ExploreRouteDetail';
+import { ExploreRouteDetail, type RouteDetailItem } from './ExploreRouteDetail';
 
 interface ExploreScreenProps {
   onSelectPin?: (pin: ExploreMapPin) => void;
   onOpenLogin?: () => void;
   onSelectCollection?: (collection: ExploreCollectionItem) => void;
-  /** S6 · T5：点击「为你推荐」里的线路，交给智能体排进行程 */
-  onSelectRecommendation?: (item: RecItem) => void;
+  /** 从线路详情主动发起规划。 */
+  onPlanRoute?: (item: RouteDetailItem) => void;
 }
 
 const REGION_OPTIONS = [
@@ -45,7 +45,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onSelectPin,
   onOpenLogin,
   onSelectCollection,
-  onSelectRecommendation
+  onPlanRoute
 }) => {
   const [pins,setPins]=useState<ExploreMapPin[]>([]);
   const [collections,setCollections]=useState<ExploreCollectionItem[]>([]);
@@ -176,7 +176,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             </div>
 
             <div className="explore-map-actions">
-            <button type="button" className="pill-region-selector" onClick={() => setShowGuides(true)}>
+            <button type="button" className="pill-region-selector explore-guides-trigger" onClick={() => setShowGuides(true)}>
               <Icon name="compass" size={16} /> 推荐与收藏夹
             </button>
             <button
@@ -252,14 +252,17 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         )}
       </div>
       </>}
-      {selectedRoute && <ExploreRouteDetail item={selectedRoute} onBack={()=>setSelectedRoute(null)}
-        onOpenLogin={onOpenLogin} onPlan={onSelectRecommendation} />}
+      {selectedRoute && <ExploreRouteDetail item={selectedRoute} backLabel="返回推荐与收藏夹"
+        onBack={()=>setSelectedRoute(null)} onOpenLogin={onOpenLogin} onPlan={onPlanRoute} />}
       {showGuides && !selectedRoute && <section className="explore-route-detail">
         <header className="explore-detail-toolbar">
-          <button type="button" className="order-btn" onClick={()=>setShowGuides(false)}><Icon name="arrow-left" size={16} /> 返回地图</button>
+          <div className="explore-guides-toolbar">
+            <button type="button" className="route-button" onClick={()=>setShowGuides(false)}><Icon name="arrow-left" size={16} /> 返回地图</button>
+            <h1>推荐与收藏夹</h1>
+          </div>
         </header>
-        <div className="explore-detail-content">
-          <RecSection onSelect={setSelectedRoute} />
+        <div className="explore-detail-content explore-guides-content">
+          <RecSection layout="grid" onSelect={setSelectedRoute} />
         <div className="sheet-header-row">
           <h3 className="sheet-title">看看大家的收藏夹</h3>
         </div>
@@ -289,8 +292,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                           onOpenLogin={onOpenLogin} />
                       </li>)}
                     </ul>}
-                    {onSelectCollection && <button type="button" className="order-btn" onClick={() => onSelectCollection(item)}>
-                      用这些地点规划行程
+                    {onSelectCollection && <button type="button" className="route-button" onClick={() => onSelectCollection(item)}>
+                      <Icon name="sparkles" size={16} /> 用这些地点规划行程
                     </button>}
                   </div>
                 </details>

@@ -3,7 +3,7 @@
 埋点进 Kafka 后，由这个作业算"用户喜欢什么"和"全站最近在火什么"，结果写回 Redis：
 
 ```
-POST /v1/events → Kafka(rec.events) ─┬─ keyBy(userId) 窗口累计权重 → ZSET rec:profile:{userId}（TTL 7 天）
+POST /v1/events → Kafka(rec.events) ─┬─ keyBy(userId) 窗口累计权重 → ZSET rec:profile:v2:{userId}（TTL 7 天）
                                      │                              → GET /v1/rec/home → 端上「为你推荐」
                                      └─ windowAll(60s) Top50      → ZSET rec:hot（TTL 1 小时）
                                                                   → GET /v1/rec/home 热门兜底 + 排名徽标
@@ -104,7 +104,7 @@ Redis 密码走 `FLINK_REDIS_PASSWORD`：compose 的 shell 只在非空时拼 `-
 node scripts/gen-events.ts --count 200 --user 7
 
 # 2) 等一个窗口（60 秒）后看画像 + 热榜 + 心跳
-docker exec -it deploy-redis-1 redis-cli ZREVRANGE rec:profile:7 0 -1 WITHSCORES
+docker exec -it deploy-redis-1 redis-cli ZREVRANGE rec:profile:v2:7 0 -1 WITHSCORES
 docker exec -it deploy-redis-1 redis-cli ZREVRANGE rec:hot 0 9 WITHSCORES
 docker exec -it deploy-redis-1 redis-cli MGET rec:job:last_window rec:job:events
 
@@ -118,7 +118,7 @@ curl -s "http://127.0.0.1:3001/v1/rec/health"
 docker logs --tail 50 spro-flink-taskmanager
 ```
 
-期望：`rec:profile:7` 是 ZSET，member 是 `travel_product.id`，score 是加权累计；
+期望：`rec:profile:v2:7` 是 ZSET，member 是 `travel_product.id`，score 是加权累计；
 `rec:hot` 有 1~50 个 member 且 `TTL` ≤ 3600；`/v1/rec/home` 返回 `source=profile`，热门项 `rank` 从 1 开始。
 
 故障演练（任务卡 S5-⑥）：
@@ -149,6 +149,14 @@ docker compose -f deploy/docker-compose.flink.yml restart taskmanager
 ## 8. 没有 Docker / 没有 Flink 集群时怎么跑（2026-12-13 实测路径）
 
 本机验证用的就是这条路，全程手工，不依赖 compose：
+
+如果 Kafka 在 Docker 中、Node API 连接宿主机的 Redis，可以在宿主机启动 Flink 本地作业。先打包作业，并用 Maven 的 `dependency:build-classpath` 导出本机依赖路径文件，再从仓库根目录运行：
+
+```powershell
+.\deploy\flink-up.ps1 -LocalClasspathFile <依赖路径文件> -JavaPath <java.exe路径> -WindowSeconds 60
+```
+
+本地模式默认连接 `127.0.0.1:9092` 和 `127.0.0.1:6379`。需要时可用 `-LocalKafkaBrokers`、`-LocalRedisHost`、`-LocalRedisPort` 指定与 Node 相同的 Kafka 和 Redis。运行日志在 `flink/target/rec-local.stdout.log`。
 
 ```powershell
 # 1) 依赖：OpenJDK 17 + Maven 3.9 + Kafka 3.7.2(KRaft) + Redis 5.0.14 + MySQL 8.0.28

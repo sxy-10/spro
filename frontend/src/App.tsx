@@ -19,6 +19,7 @@ import { deriveAllowedScreens, deriveVisibleTabs, isScreenAllowed } from './lib/
 import { refreshPermissions, watchPermissionChanges } from './lib/permissionSync';
 import { track } from './lib/track';
 import { ItineraryListScreen } from './components/ItineraryListScreen';
+import type { RouteDetailItem } from './components/ExploreRouteDetail';
 import { displayPlan, isExamplePlan, localPlanText, readLocalPlans, saveLocalPlan } from './lib/itineraries';
 
 const guestChatKey = 'travel_guest_chat_v1';
@@ -34,6 +35,7 @@ const ChatScreen = lazy(() => import('./components/ChatScreen').then(module => (
 const NotificationsScreen = lazy(() => import('./components/NotificationsScreen').then(module => ({ default: module.NotificationsScreen })));
 const ItineraryScreen = lazy(() => import('./components/ItineraryScreen').then(module => ({ default: module.ItineraryScreen })));
 const ExploreScreen = lazy(() => import('./components/ExploreScreen').then(module => ({ default: module.ExploreScreen })));
+const ExploreRouteDetail = lazy(() => import('./components/ExploreRouteDetail').then(module => ({ default: module.ExploreRouteDetail })));
 const ConsultChatScreen = lazy(() => import('./components/ConsultChatScreen').then(module => ({ default: module.ConsultChatScreen })));
 const ProfileScreen = lazy(() => import('./components/ProfileScreen').then(module => ({ default: module.ProfileScreen })));
 const OrdersScreen = lazy(() => import('./components/OrdersScreen').then(module => ({ default: module.OrdersScreen })));
@@ -45,6 +47,7 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<ActiveTabKey>('plan');
   const [noticeTargetId, setNoticeTargetId] = useState<string | null>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [homeRoute, setHomeRoute] = useState<RouteDetailItem | null>(null);
 
   // 组员4：会话仓库是全局真相来源——被 401 踢下线时自动回到登录页
   const session = useSession();
@@ -318,18 +321,31 @@ export default function App() {
     ].join('\n');
   };
 
+  function planRecommendedRoute(item: RouteDetailItem) {
+    setHomeRoute(null);
+    setAgentInitialMode('ai');
+    setCurrentTab('agent');
+    void handleSendMessage(`我想去「${item.title}」，帮我规划一份行程，重点是少折返、日程别太赶`);
+  }
+
   // 渲染单个具体屏幕
   const renderScreenContent = (screenKey: ActiveTabKey) => {
     switch (screenKey) {
       case 'plan':
+        if (homeRoute) return (
+          <ExploreRouteDetail
+            item={homeRoute}
+            backLabel="返回首页"
+            onBack={() => setHomeRoute(null)}
+            onOpenLogin={() => setShowLoginModal(true)}
+            onPlan={planRecommendedRoute}
+          />
+        );
         return (
           <PlanScreen
             onQuickNewPlanClick={() => {
+              setAgentInitialMode('ai');
               setCurrentTab('agent');
-            }}
-            onSelectShowcaseRoute={(route) => {
-              setCurrentTab('agent');
-              handleSendMessage(`我想规划「${route.title}」，请帮我安排一份尽量少折返的行程`);
             }}
             onInputDestinationClick={() => {
               setCurrentTab('agent');
@@ -338,11 +354,7 @@ export default function App() {
               setCurrentTab('agent');
               handleSendMessage('请检查这份示例行程：第 1 天昆明，第 2 天大理，第 3 天丽江。看看路程和每天的安排是否合适。');
             }}
-            onSelectRecommendation={(item) => {
-              // S5：首页热门推荐 → 直接带这条线路的标题进智能体，少一次手输
-              setCurrentTab('agent');
-              handleSendMessage(`我想去「${item.title}」，帮我规划一份行程，重点是少折返、日程别太赶`);
-            }}
+            onSelectRecommendation={setHomeRoute}
           />
         );
       case 'agent':
@@ -410,10 +422,7 @@ export default function App() {
               setCurrentTab('agent');
               handleSendMessage(`请把「${collection.title}」里的地点排进行程${collection.description ? `：${collection.description}` : '。'}`);
             }}
-            onSelectRecommendation={(item) => {
-              setCurrentTab('agent');
-              handleSendMessage(`我想了解线路「${item.title}」，帮我排进行程里`);
-            }}
+            onPlanRoute={planRecommendedRoute}
           />
         );
       case 'orders':
@@ -512,6 +521,7 @@ export default function App() {
               currentTab={currentTab}
               onTabChange={(tab) => {
                 setShowLoginModal(false);
+                setHomeRoute(null);
                 // 手动点底部「智能体」时回到 AI 模式；「咨询此行程」的入口才带 consult
                 if (tab === 'agent') setAgentInitialMode('ai');
                 closeItinerary();

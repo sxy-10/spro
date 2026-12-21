@@ -51,6 +51,8 @@
    t: 'error';
    code: string;
    msg: string;
+   convId?: string;
+   clientMsgId?: string;
  }
  
  export interface ImWsClientOptions {
@@ -361,22 +363,23 @@ export class ImWsClient {
        }
  
        case 'error': {
-         const errorFrame: ImErrorFrame = {
+         this.dispatchError({
            v: frame.v,
            t: 'error',
            code: String(frame.code),
-           msg: String(frame.msg)
-         };
-         this.errorListeners.forEach((listener) => {
-           try {
-             listener(errorFrame);
-           } catch (err) {
-             console.error('[ImWsClient] Error 分发异常:', err);
-           }
+           msg: String(frame.msg),
+           convId: frame.convId == null ? undefined : String(frame.convId),
+           clientMsgId: typeof frame.clientMsgId === 'string' ? frame.clientMsgId : undefined
          });
          break;
        }
      }
+   }
+
+   private dispatchError(frame: ImErrorFrame): void {
+     this.errorListeners.forEach((listener) => {
+       try { listener(frame); } catch (err) { console.error('[ImWsClient] Error 分发异常:', err); }
+     });
    }
  
    /** 心跳机制：每 30s 发一次 ping，10s 内无响应判定掉线 */
@@ -636,6 +639,14 @@ export class ImWsClient {
          const result = await res.json();
          const seq = Number(result?.data?.seq || 0);
          this.ackListeners.forEach((l) => l({ t: 'ack_ok', clientMsgId, seq }));
+       } else if (res.status === 409) {
+         const result = await res.json();
+         if (result?.code === 20016) {
+           this.dispatchError({
+             t: 'error', code: 'conversation_closed', msg: String(result.message),
+             convId: String(convId), clientMsgId
+           });
+         }
        } else {
          console.error('[ImWsClient] 降级发送被拒绝:', res.status);
        }

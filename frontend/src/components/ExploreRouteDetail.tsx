@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { request } from '../lib/http';
 import { Icon } from './Icon';
 import { InterestActions } from './InterestActions';
 import type { RecItem } from './RecSection';
+import './ExploreRouteDetail.css';
 
 const sampleSchedules: Record<string, string[]> = {
   '云南大理丽江5日沉浸风情游': [
@@ -29,46 +30,93 @@ const sampleSchedules: Record<string, string[]> = {
   ]
 };
 
-type Route = { title:string; description?:string; default_days:number; destination:string };
+type Route = {
+  title: string;
+  description?: string;
+  default_days: number;
+  destination: string;
+  cover_image_url?: string | null;
+};
 
-export function ExploreRouteDetail({item,onBack,onOpenLogin,onPlan}:{
-  item:RecItem;onBack:()=>void;onOpenLogin?:()=>void;onPlan?:(item:RecItem)=>void;
+export type RouteDetailItem = Pick<RecItem, 'itemId' | 'title' | 'coverUrl'>;
+
+export function ExploreRouteDetail({ item, backLabel, onBack, onOpenLogin, onPlan }: {
+  item: RouteDetailItem;
+  backLabel: string;
+  onBack: () => void;
+  onOpenLogin?: () => void;
+  onPlan?: (item: RouteDetailItem) => void;
 }) {
-  const [route,setRoute]=useState<Route>();
-  const [failed,setFailed]=useState(false);
-  const [attempt,setAttempt]=useState(0);
-  useEffect(()=>{
-    const controller=new AbortController();
-    void request<Route>(`/routes/${encodeURIComponent(item.itemId)}`,'GET',undefined,{signal:controller.signal})
-      .then(result=>{if(!controller.signal.aborted)setRoute(result);})
-      .catch(()=>{if(!controller.signal.aborted)setFailed(true);});
-    return ()=>controller.abort();
-  },[item.itemId,attempt]);
+  const [route, setRoute] = useState<Route>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const screen = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
 
-  const schedule = sampleSchedules[route?.title ?? item.title];
-  return <section className="explore-route-detail">
-    <header className="explore-detail-toolbar">
-      <button type="button" className="order-btn" onClick={onBack}><Icon name="arrow-left" size={16}/> 返回探索</button>
-    </header>
-    <main className="explore-detail-content">
-      {item.coverUrl && <img className="explore-detail-cover" src={item.coverUrl} alt="" />}
-      <h2>{route?.title ?? item.title}</h2>
-      {route && <p>{route.destination} · {route.default_days}天</p>}
-      {route?.description && <p>{route.description}</p>}
-      {failed && <p role="status">暂时无法读取线路信息。 <button type="button" className="order-btn" onClick={()=>{
-        setFailed(false);setAttempt(value=>value+1);
-      }}>重试</button></p>}
-      {!route && !failed && <p role="status">正在读取线路…</p>}
-      {schedule ? <>
-        <h3>参考行程</h3>
-        <ol className="explore-day-list">{schedule.map((day,index)=><li key={day}>
-          <strong>第 {index+1} 天</strong><p>{day}</p>
-        </li>)}</ol>
-        <p className="explore-reference-note">具体安排请以出行时确认的信息为准。</p>
-      </> : route && <p>这条线路暂无每日安排，可以让旅行助手按目的地和天数规划。</p>}
-      <InterestActions favorite={{type:'PRODUCT',id:item.itemId,label:'收藏线路'}}
-        subscription={{type:'PRODUCT',id:item.itemId,label:'订阅线路'}} onOpenLogin={onOpenLogin} />
-      {onPlan && <button type="button" className="order-btn" onClick={()=>onPlan(item)}>用这条线路规划行程</button>}
-    </main>
-  </section>;
+  useEffect(() => {
+    screen.current?.scrollIntoView({ block: 'start' });
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<Route>(`/routes/${encodeURIComponent(item.itemId)}`, 'GET', undefined, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setRoute(result); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [item.itemId, attempt]);
+
+  const title = route?.title ?? item.title;
+  const schedule = sampleSchedules[title];
+  const cover = route?.cover_image_url?.trim() || item.coverUrl;
+
+  return (
+    <section ref={screen} className="explore-route-detail route-detail" aria-labelledby="route-detail-title">
+      <header className="explore-detail-toolbar">
+        <div className="route-detail-toolbar-inner">
+          <button type="button" className="route-button" onClick={onBack}>
+            <Icon name="arrow-left" size={16} /> {backLabel}
+          </button>
+        </div>
+      </header>
+      <main className="route-detail-content">
+        <div className={cover ? 'route-hero route-hero-with-cover' : 'route-hero'}>
+          {cover && <img className="route-hero-cover" src={cover} alt="" />}
+          <div className="route-hero-overview">
+            <h1 id="route-detail-title" ref={heading} tabIndex={-1}>{title}</h1>
+            {route && <div className="route-detail-meta">
+              {route.destination && <span><Icon name="map-pin" size={16} />{route.destination}</span>}
+              {route.default_days > 0 && <span><Icon name="calendar" size={16} />{route.default_days} 天</span>}
+            </div>}
+            {route?.description && <p>{route.description}</p>}
+            {!route && <div className="route-detail-status" role="status">
+              {failed ? <>暂时无法读取线路信息。 <button type="button" className="route-button" onClick={() => {
+                setFailed(false);
+                setAttempt(value => value + 1);
+              }}>重试</button></> : '正在读取线路…'}
+            </div>}
+          </div>
+        </div>
+        {(schedule || route) && <section className="route-schedule" aria-labelledby="route-schedule-title">
+          <h2 id="route-schedule-title"><Icon name="calendar" size={20} /> 参考行程</h2>
+          {schedule ? <>
+            <ol className="route-day-list">
+              {schedule.map((day, index) => <li key={day}>
+                <strong>第 {index + 1} 天</strong>
+                <p>{day}</p>
+              </li>)}
+            </ol>
+            <p className="route-reference-note">具体安排请以出行时确认的信息为准。</p>
+          </> : <p className="route-reference-note">这条线路暂无每日安排。</p>}
+        </section>}
+        <footer className="route-detail-actions">
+          <InterestActions favorite={{ type: 'PRODUCT', id: item.itemId, label: '收藏线路' }}
+            subscription={{ type: 'PRODUCT', id: item.itemId, label: '订阅线路' }} onOpenLogin={onOpenLogin} />
+          {onPlan && <button type="button" className="route-button route-plan-button" onClick={() => onPlan({ ...item, title })}>
+            <Icon name="sparkles" size={18} /> 用这条线路规划行程 <Icon name="arrow-right" size={16} />
+          </button>}
+        </footer>
+      </main>
+    </section>
+  );
 }

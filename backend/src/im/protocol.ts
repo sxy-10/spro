@@ -204,6 +204,8 @@ export interface ErrorFrame {
   t: 'error';
   code: string;
   msg: string;
+  convId?: string | number;
+  clientMsgId?: string;
 }
 
 export type ServerFrame =

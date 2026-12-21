@@ -47,6 +47,8 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
    * 拿到真实会话 ID 之前不允许发送，比"发出去再失败"诚实得多。
    */
   const [convId, setConvId] = useState<string>('');
+  const [closedConversationId, setClosedConversationId] = useState('');
+  const conversationClosed = Boolean(convId && convId === closedConversationId);
   const [messages, setMessages] = useState<ImStoreMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [connectionStatus, setConnectionStatus] = useState<WsConnectionStatus>('disconnected');
@@ -76,6 +78,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
 
     const controller = new AbortController();
     setConvId('');
+    setClosedConversationId('');
     setConversationError('');
     const client = new ImWsClient({
       ...imEndpoints,
@@ -93,8 +96,8 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
 
     const unbindMsg = client.onMessage((msg) => {
       imStore.mergeIncomingMessage(msg);
-      // 收到消息后主动发送已读 ack 推进游标
-      client.sendAck(msg.convId, msg.seq);
+      const lastSeq = imStore.getLastSeq(msg.convId);
+      if (lastSeq > 0) client.sendAck(msg.convId, lastSeq);
     });
 
     const unbindAck = client.onAck((ack) => {
@@ -104,6 +107,15 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
       if (timer) {
         clearTimeout(timer);
         timerMapRef.current.delete(ack.clientMsgId);
+      }
+    });
+    const unbindError = client.onError((error) => {
+      if (error.code !== 'conversation_closed' || !error.convId) return;
+      setClosedConversationId(error.convId);
+      if (error.clientMsgId) {
+        clearTimeout(timerMapRef.current.get(error.clientMsgId));
+        timerMapRef.current.delete(error.clientMsgId);
+        imStore.markMessageFailed(error.clientMsgId);
       }
     });
 
@@ -119,8 +131,14 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
      * 天然落进 B 端客服工作台的「待接入」队列，客服接入即打通全链路。
      */
     const ensureConversation = async (): Promise<string | null> => {
-      if (initialConversationId) return initialConversationId;
-      const convRes = await request<any>('/im/conversations?size=1', 'GET', undefined, { signal: controller.signal });
+      if (initialConversationId) {
+        const conversation = await request<{ status: 'ACTIVE' | 'CLOSED' }>(
+          `/im/conversations/${encodeURIComponent(initialConversationId)}`, 'GET', undefined, { signal: controller.signal }
+        );
+        if (!controller.signal.aborted && conversation.status === 'CLOSED') setClosedConversationId(initialConversationId);
+        return initialConversationId;
+      }
+      const convRes = await request<any>('/im/conversations?status=ACTIVE&size=1', 'GET', undefined, { signal: controller.signal });
       const list = convRes?.list || convRes || [];
       if (list.length > 0) {
         return String(list[0].conversation_id || list[0].id);
@@ -152,6 +170,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
       unbindStatus();
       unbindMsg();
       unbindAck();
+      unbindError();
       client.destroy();
       wsClientRef.current = null;
       timerMapRef.current.forEach((t) => clearTimeout(t));
@@ -182,7 +201,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
     const trimmed = textToSend.trim();
     if (!trimmed) return;
     // 会话还没建立（首屏请求仍在飞）时不假装发送成功
-    if (!convId) return;
+    if (!convId || conversationClosed) return;
 
     // 若是重发，沿用相同的 clientMsgId；若是新发，生成唯一 clientMsgId
     const clientMsgId =
@@ -344,6 +363,7 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
        {/* 消息滚动流 */}
        <div className="consult-message-list">
          {conversationError && <p role="alert">{conversationError}</p>}
+         {conversationClosed && <p role="status">本次咨询已结束。还有问题时，可以点击「发起咨询」。</p>}
  
          {/* 顾问欢迎卡片 */}
          <div className="consult-bubble-row advisor-row">
@@ -453,16 +473,18 @@ export const ConsultChatScreen: React.FC<ConsultChatScreenProps> = ({
                ? '请先登录以开启实时顾问对话…'
                : !convId
                ? '正在为您建立专属会话…'
+               : conversationClosed
+               ? '本次咨询已结束'
                : '输入您想咨询的问题，按回车发送…'
            }
-           disabled={!isLoggedIn || !convId}
+           disabled={!isLoggedIn || !convId || conversationClosed}
            value={inputText}
            onChange={(e) => setInputText(e.target.value)}
          />
          <button
            type="submit"
            className="consult-send-button"
-           disabled={!isLoggedIn || !convId || !inputText.trim()}
+           disabled={!isLoggedIn || !convId || conversationClosed || !inputText.trim()}
          >
           <Icon name="send" size={18} />
            <span>发送</span>

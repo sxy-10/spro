@@ -5,7 +5,7 @@
  *   1. 起真实 Express，挂真实 eventsRouter（真 Kafka producer）与 recRouter；
  *   2. 通过 POST /v1/events 投 200 条埋点 → 真 Kafka topic rec.events；
  *   3. 等外部已启动的 Flink 作业（RecProfileJob）跑完窗口写入 Redis；
- *   4. 断言 Redis 里 rec:profile:7 / rec:hot / rec:job:last_window / rec:job:events；
+ *   4. 断言 Redis 里 rec:profile:v2:7 / rec:hot / rec:job:last_window / rec:job:events；
  *   5. 断言 GET /v1/rec/home 返回 source=profile（画像命中），GET /v1/rec/health ok=true。
  *
  * 前置：Kafka(9092)、Redis(6379)、MySQL(3307, travel_agent_db.travel_product)、Flink 作业均在跑。
@@ -128,7 +128,7 @@ async function main() {
   // 0) 清掉上一轮残留，保证"从 0 到有"可观测
   if (redis) {
     await redis.del(
-      redisKey(`rec:profile:${USER_ID}`),
+      redisKey(`rec:profile:v2:${USER_ID}`),
       redisKey('rec:hot'),
       redisKey('rec:job:last_window'),
       redisKey('rec:job:events')
@@ -181,7 +181,7 @@ async function main() {
   let redisSnapshot: AnyJson = { available: false };
   if (redis) {
     const [profileFlat, hotFlat, lastWindow, eventsCount] = await Promise.all([
-      redis.zrevrange(redisKey(`rec:profile:${USER_ID}`), 0, 9, 'WITHSCORES'),
+      redis.zrevrange(redisKey(`rec:profile:v2:${USER_ID}`), 0, 9, 'WITHSCORES'),
       redis.zrevrange(redisKey('rec:hot'), 0, 9, 'WITHSCORES'),
       redis.get(redisKey('rec:job:last_window')),
       redis.get(redisKey('rec:job:events'))
@@ -273,7 +273,7 @@ async function main() {
   md.push('|---|---|');
   const fmt = (pairs: Array<{ itemId: string; score: number }>) =>
     pairs.map((p) => `${p.itemId}=${p.score}`).join(', ') || '(空)';
-  md.push(`| rec:profile:${USER_ID} | ${fmt((redisSnapshot.profile ?? []) as never)} |`);
+  md.push(`| rec:profile:v2:${USER_ID} | ${fmt((redisSnapshot.profile ?? []) as never)} |`);
   md.push(`| rec:hot | ${fmt((redisSnapshot.hot ?? []) as never)} |`);
   md.push(`| rec:job:last_window | ${String(redisSnapshot.lastWindowMs ?? '(空)')} |`);
   md.push(`| rec:job:events | ${String(redisSnapshot.eventsCounter ?? 0)} |`);

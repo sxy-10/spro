@@ -19,7 +19,12 @@ param(
   [int]$HotTopN = 50,
   [int]$Parallelism = 1,
   [int]$TimeoutSeconds = 120,
-  [switch]$SkipCompose
+  [switch]$SkipCompose,
+  [string]$LocalClasspathFile,
+  [string]$JavaPath = 'java',
+  [string]$LocalKafkaBrokers = '127.0.0.1:9092',
+  [string]$LocalRedisHost = '127.0.0.1',
+  [int]$LocalRedisPort = 6379
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +36,47 @@ if (-not (Test-Path $jar)) {
   Write-Host "[x] 缺少作业 jar：$jar" -ForegroundColor Red
   Write-Host "    先构建：powershell -ExecutionPolicy Bypass -File scripts/flink-build.ps1" -ForegroundColor Yellow
   exit 1
+}
+
+if ($LocalClasspathFile) {
+  $classpathFile = (Resolve-Path -LiteralPath $LocalClasspathFile).Path
+  $classpath = "$jar;" + (Get-Content -LiteralPath $classpathFile -Raw).Trim()
+  $target = Split-Path -Parent $jar
+  $pidFile = Join-Path $target 'rec-local.pid'
+  if (Test-Path -LiteralPath $pidFile) {
+    $previousId = [int](Get-Content -LiteralPath $pidFile -Raw)
+    $previousJob = Get-CimInstance Win32_Process -Filter "ProcessId=$previousId" -ErrorAction SilentlyContinue
+    if ($previousJob.CommandLine -like '*com.travel.rec.RecProfileJob*') {
+      Write-Host "Flink 本地作业已在运行，PID $previousId"
+      return
+    }
+  }
+
+  $startArgs = @(
+    '--add-opens=java.base/java.util=ALL-UNNAMED',
+    '--add-opens=java.base/java.lang=ALL-UNNAMED',
+    '--add-opens=java.base/java.io=ALL-UNNAMED',
+    '--add-opens=java.base/java.net=ALL-UNNAMED',
+    '--add-opens=java.base/java.nio=ALL-UNNAMED',
+    '-cp', ('"' + $classpath + '"'), 'com.travel.rec.RecProfileJob',
+    '--kafka.brokers', $LocalKafkaBrokers, '--kafka.group', 'flink-rec-profile-local',
+    '--redis.host', $LocalRedisHost, '--redis.port', $LocalRedisPort,
+    '--window.seconds', $WindowSeconds, '--hot.window.seconds', $HotWindowSeconds,
+    '--hot.top.n', $HotTopN, '--parallelism', $Parallelism
+  )
+  $logFiles = @{
+    RedirectStandardOutput = Join-Path $target 'rec-local.stdout.log'
+    RedirectStandardError = Join-Path $target 'rec-local.stderr.log'
+  }
+  $job = Start-Process -FilePath $JavaPath -WindowStyle Hidden -PassThru -ArgumentList $startArgs @logFiles
+  Start-Sleep -Seconds 3
+  if ($job.HasExited) {
+    throw "Flink 本地作业异常退出，见 $target\rec-local.stderr.log"
+  }
+  Set-Content -LiteralPath $pidFile -Value $job.Id
+  Write-Host "Flink 本地进程已启动，PID $($job.Id)。日志：$target\rec-local.stdout.log"
+  Write-Host '发送一条已登录游客的线路行为，等待窗口结束后检查 /v1/rec/health。'
+  return
 }
 
 if (-not $SkipCompose) {

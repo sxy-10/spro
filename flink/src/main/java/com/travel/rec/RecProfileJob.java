@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
+import redis.clients.jedis.Transaction;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -35,6 +36,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -42,7 +44,7 @@ import java.util.Map;
  *
  * <p>链路位置：埋点(POST /v1/events) → Kafka(rec.events) → 本作业 →
  * <ul>
- *   <li>Redis ZSET {@code rec:profile:{userId}}（个人画像）→ GET /v1/rec/home → 端上「为你推荐」；</li>
+ *   <li>Redis ZSET {@code rec:profile:v2:{userId}}（个人画像）→ GET /v1/rec/home → 端上「为你推荐」；</li>
  *   <li>Redis ZSET {@code rec:hot}（全站热门 Top50，TTL 1 小时）→ rec/home 的冷启动/降级兜底；</li>
  *   <li>Redis String {@code rec:job:last_window} / {@code rec:job:events}（作业心跳）→ GET /v1/rec/health。</li>
  * </ul>
@@ -61,7 +63,7 @@ public class RecProfileJob {
     private static final Logger LOG = LoggerFactory.getLogger(RecProfileJob.class);
 
     /** 与 backend/src/api/recRouter.ts 的 PROFILE_KEY_PREFIX 必须一致 */
-    public static final String PROFILE_KEY_PREFIX = "rec:profile:";
+    public static final String PROFILE_KEY_PREFIX = "rec:profile:v2:";
     public static final int PROFILE_TTL_SECONDS = 7 * 24 * 3600;
 
     /** 热门榜 key：与 recRouter 的 HOT_KEY 必须一致 */
@@ -230,7 +232,7 @@ public class RecProfileJob {
             String userId = node.path("userId").asText("");
             String itemId = node.path("itemId").asText("");
             String eventType = node.path("eventType").asText("");
-            if (userId.isEmpty() || itemId.isEmpty() || eventType.isEmpty()) {
+            if (userId.isEmpty() || !isRouteEvent(node, itemId) || eventType.isEmpty()) {
                 return null;
             }
             double weight = weightOf(eventType, node.path("extra").path("dwellSeconds").asDouble(10));
@@ -251,7 +253,7 @@ public class RecProfileJob {
             JsonNode node = mapper.readTree(raw);
             String itemId = node.path("itemId").asText("");
             String eventType = node.path("eventType").asText("");
-            if (itemId.isEmpty() || eventType.isEmpty()) {
+            if (!isRouteEvent(node, itemId) || eventType.isEmpty()) {
                 return null;
             }
             double weight = weightOf(eventType, node.path("extra").path("dwellSeconds").asDouble(10));
@@ -262,6 +264,12 @@ public class RecProfileJob {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static boolean isRouteEvent(JsonNode node, String itemId) {
+        String type = node.path("itemType").asText("").trim().toUpperCase(Locale.ROOT);
+        return ("PRODUCT".equals(type) || "TRAVEL_PRODUCT".equals(type) || "ROUTE".equals(type))
+                && itemId.matches("[1-9][0-9]{0,19}");
     }
 
     /* ------------------------------------------------------------------ *
@@ -450,7 +458,7 @@ public class RecProfileJob {
 
     /**
      * 写热门榜 + 心跳：
-     * ZADD rec:hot（覆盖本窗口 Top50）→ EXPIRE 1h；
+     * 原子替换 rec:hot 为本窗口 Top N，并设置 1 小时 TTL；
      * SET rec:job:last_window=窗口结束时间；INCRBY rec:job:events=本窗口事件数。
      */
     public static class RedisHotSink extends RichSinkFunction<HotWindow> {
@@ -474,12 +482,15 @@ public class RecProfileJob {
         public void invoke(HotWindow window, Context context) {
             try (Jedis jedis = pool.getResource()) {
                 Map<String, Double> scoreMembers = new HashMap<>(window.scores);
+                Transaction snapshot = jedis.multi();
+                snapshot.del(HOT_KEY);
                 if (!scoreMembers.isEmpty()) {
-                    jedis.zadd(HOT_KEY, scoreMembers);
-                    jedis.expire(HOT_KEY, HOT_TTL_SECONDS);
+                    snapshot.zadd(HOT_KEY, scoreMembers);
+                    snapshot.expire(HOT_KEY, HOT_TTL_SECONDS);
                 }
-                jedis.set(HEARTBEAT_LAST_WINDOW_KEY, String.valueOf(window.windowEnd));
-                jedis.incrBy(HEARTBEAT_EVENTS_KEY, window.events);
+                snapshot.set(HEARTBEAT_LAST_WINDOW_KEY, String.valueOf(window.windowEnd));
+                snapshot.incrBy(HEARTBEAT_EVENTS_KEY, window.events);
+                snapshot.exec();
                 System.out.printf("[rec] hot items=%d events=%d windowEnd=%d%n",
                         window.scores.size(), window.events, window.windowEnd);
             }

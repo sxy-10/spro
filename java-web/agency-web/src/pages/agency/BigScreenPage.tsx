@@ -354,18 +354,18 @@ export default function BigScreenPage() {
             </div>
           </div>
           <div {...cardAnimProps(1)}>
-            <div className="bs-label">消息吞吐（SSE 实时）</div>
+            <div className="bs-label">今日消息量（SSE 实时）</div>
             <div className="bs-value">
               <span className="bs-number">{Math.round(messageCount).toLocaleString('zh-CN')}</span>
             </div>
-            <div className="bs-foot">Redis im:stat:msg，缺失回退当日 SQL</div>
+            <div className="bs-foot">全站当天成功写入数据库的消息</div>
           </div>
           <div {...cardAnimProps(2)}>
-            <div className="bs-label">秒杀 QPS（SSE 实时）</div>
+            <div className="bs-label">秒杀成交速率（SSE 实时）</div>
             <div className="bs-value">
               <span className="bs-number">{seckillQps.toFixed(2)}</span>
             </div>
-            <div className="bs-foot">最近 10s 成交订单数 ÷ 10</div>
+            <div className="bs-foot">最近 10 秒支付成功的秒杀订单数 ÷ 10</div>
           </div>
           <div {...cardAnimProps(3)}>
             <div className="bs-label">秒杀今日（SSE 实时）</div>
@@ -483,7 +483,7 @@ export default function BigScreenPage() {
         <footer className="bs-footer">
           演示提示：①「立即预聚合」→ 四个数字与生成时间一起变；②把 application.yml 的
           app.internal.timers-enabled 改成 false（或只停 dashboard-preagg）→ 生成时间不再前进、曲线走平，
-          数字停在最后一轮（判据 11）；③游客端发消息 → 「消息吞吐」下一拍 +1，证明 SSE 长连接与票根鉴权都活着。
+          数字停在最后一轮（判据 11）；③游客端发消息 → 「今日消息量」下一拍更新。
         </footer>
       </div>
     </div>

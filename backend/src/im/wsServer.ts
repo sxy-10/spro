@@ -4,16 +4,15 @@ import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RowDataPacket } from 'mysql2/promise';
-import { maskMobile, secret } from '../api/core.js';
+import { ApiError, maskMobile, secret } from '../api/core.js';
 import { pool } from '../db/connection.js';
 import { isCodeGranted, loadPermissions } from '../auth/rbac.js';
 import { readCachedUser } from '../auth/sessionCache.js';
 import type { AuthenticatedUserPayload } from '../auth/passport.js';
 import { hub, type WsConnection } from './hub.js';
 import { markOffline, markOnline, touch } from './presence.js';
-import { send as sendMessage, listSinceSeq, IM_SYNC_BATCH_SIZE } from './messageService.js';
+import { CLOSED_CONVERSATION_ERROR, send as sendMessage, listSinceSeq, IM_SYNC_BATCH_SIZE } from './messageService.js';
 import { publishImNotify } from '../mq/producer.js';
-import { incrBy } from '../db/redis.js';
 import { sendToConv } from './hub.js';
 import { publishFanout } from './fanout.js';
 import {
@@ -364,27 +363,30 @@ export function attachWs(server: HttpServer): WsServerHandle {
             const connIdNum = Number(frame.convId);
             const userIdNum = Number(connection.state.userId);
             const db = await pool.getConnection();   // 行锁 FOR UPDATE 必须在事务里
-            let sent;
+            let result;
             try {
               await db.beginTransaction();
-              sent = await sendMessage(db, connIdNum, userIdNum, frame.clientMsgId, frame.content);
+              result = await sendMessage(db, connIdNum, userIdNum, frame.clientMsgId, frame.content);
               await db.commit();
             } catch (err) {
               await db.rollback();
               db.release();
               logEvent('im.ws.msg_fail', { convId: connIdNum, err: String(err) });
-              send(errorFrame('msg_failed', '消息发送失败，请重试'));
+              if (err instanceof ApiError && err.status === 409 && err.code === CLOSED_CONVERSATION_ERROR) {
+                send({ ...errorFrame('conversation_closed', err.message), convId: frame.convId, clientMsgId: frame.clientMsgId });
+              } else {
+                send(errorFrame('msg_failed', '消息发送失败，请重试'));
+              }
               return;
             }
             db.release();
 
-            // 1) 先给发送者回 ACK（客户端最关心"存上没有，seq 是几"）
+            const sent = result.message;
+            // 重试已有消息只补发回执，避免重复推送和通知。
             send(ackOkFrame(frame.clientMsgId, sent.seq));
+            if (!result.inserted) return;
 
-            // 2) 大屏计数（失败不影响主流程）
-            void incrBy('im:stat:msg', 1).catch(() => {});
-
-            // 3) 广播给会话内其他人（排除发送者自己）——传帧对象，不是 encodeFrame 字符串
+            // 广播给会话内其他人（排除发送者自己）。
             const outFrame = {
               v: PROTOCOL_VERSION,
               t: 'msg' as const,

@@ -1,0 +1,294 @@
+.route-detail,
+.explore-guides-content {
+  --route-ink: #173b2b;
+  --route-accent: #236349;
+  --route-line: #dbe9df;
+}
+
+.route-detail {
+  container-type: inline-size;
+}
+
+.route-detail-content,
+.explore-guides-content,
+.route-detail-toolbar-inner,
+.explore-guides-toolbar {
+  box-sizing: border-box;
+  width: min(100%, 1120px);
+  margin-inline: auto;
+}
+
+.route-detail-content {
+  display: grid;
+  gap: 20px;
+  padding: clamp(14px, 3cqi, 28px);
+}
+
+.route-hero {
+  display: grid;
+  border: 1px solid var(--route-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.route-hero-with-cover {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: center;
+}
+
+.route-hero-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  max-height: 400px;
+  object-fit: cover;
+}
+
+.route-hero-overview {
+  display: grid;
+  gap: 14px;
+  padding: clamp(17px, 3cqi, 38px);
+}
+
+.route-hero-overview h1 {
+  margin: 0;
+  color: var(--route-ink);
+  font-size: clamp(23px, 4.2cqi, 36px);
+  font-weight: 750;
+  line-height: 1.23;
+  overflow-wrap: anywhere;
+}
+
+.route-hero-overview h1:focus {
+  outline: none;
+}
+
+.route-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.route-detail-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #edf5ef;
+  color: #315a44;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.route-hero-overview p,
+.route-detail-status {
+  margin: 0;
+  color: #4c6456;
+  line-height: 1.65;
+}
+
+.route-schedule {
+  padding: clamp(16px, 3cqi, 28px);
+  border: 1px solid var(--route-line);
+  border-radius: 20px;
+  background: #fff;
+}
+
+.route-schedule h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  color: var(--route-ink);
+  font-size: 19px;
+}
+
+.route-day-list {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-day-list li {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.route-day-list li + li {
+  border-top: 1px solid #edf2ed;
+  padding-top: 14px;
+}
+
+.route-day-list strong {
+  justify-self: start;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: #eaf4ed;
+  color: var(--route-accent);
+  font-size: 13px;
+}
+
+.route-day-list p {
+  margin: 3px 0 0;
+  color: #334e40;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.route-reference-note {
+  margin: 12px 0 0;
+  color: #506657;
+  font-size: 13px;
+}
+
+.route-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--route-line);
+  border-radius: 16px;
+  background: #fff;
+}
+
+.route-detail-actions .interest-action-row {
+  margin: 0;
+}
+
+.route-button,
+.route-detail-actions .interest-action-row button,
+.explore-guides-content .interest-action-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 7px 13px;
+  border: 1px solid #d4e6da;
+  border-radius: 10px;
+  background: #f4f9f5;
+  color: #244c37;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.route-button:hover,
+.route-detail-actions .interest-action-row button:not(:disabled):hover,
+.explore-guides-content .interest-action-row button:not(:disabled):hover {
+  border-color: #a8cbb6;
+  background: #e7f2ea;
+}
+
+.route-button:focus-visible,
+.route-detail-actions button:focus-visible,
+.explore-guides-content :is(button, summary):focus-visible,
+.explore-guides-trigger:focus-visible {
+  outline: 2px solid #267653;
+  outline-offset: 2px;
+}
+
+.route-button:active,
+.route-detail-actions .interest-action-row button:not(:disabled):active {
+  transform: scale(.97);
+}
+
+.route-detail-actions .interest-action-row button:disabled,
+.explore-guides-content .interest-action-row button:disabled {
+  cursor: default;
+  opacity: .68;
+}
+
+.route-detail-actions .interest-action-row button[aria-pressed="true"],
+.explore-guides-content .interest-action-row button[aria-pressed="true"] {
+  background: #e7f3e9;
+  opacity: 1;
+}
+
+.route-plan-button {
+  min-height: 44px;
+  border-color: #226347;
+  background: #226347;
+  color: #fff;
+}
+
+.route-plan-button:hover {
+  border-color: #194b37;
+  background: #194b37;
+  color: #fff;
+}
+
+.explore-guides-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.explore-guides-toolbar h1 {
+  margin: 0;
+  color: #173b2b;
+  font-size: clamp(17px, 2.5vw, 22px);
+}
+
+.explore-guides-content {
+  padding: clamp(14px, 3vw, 26px);
+}
+
+.explore-guides-content .collection-card-detail > .route-button {
+  margin-top: 4px;
+}
+
+.explore-map-actions .explore-guides-trigger {
+  gap: 6px;
+  border: 1px solid #cfe4d7;
+  background: #f5fcf7;
+  color: #24563c;
+}
+
+.explore-map-actions .explore-guides-trigger:hover {
+  background: #e7f5eb;
+}
+
+@container (max-width: 650px) {
+  .route-hero-with-cover {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .route-hero-cover {
+    aspect-ratio: 16 / 10;
+    height: auto;
+    min-height: 0;
+  }
+
+  .route-detail-actions > * {
+    flex: 1 1 100%;
+  }
+
+  .route-detail-actions .interest-action-row button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-button,
+  .route-detail-actions .interest-action-row button {
+    transition: none;
+  }
+
+  .route-button:active,
+  .route-detail-actions .interest-action-row button:not(:disabled):active {
+    transform: none;
+  }
+}

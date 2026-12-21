@@ -80,11 +80,6 @@ public class InternalApiClient {
         return call(HttpMethod.POST, "/internal/timers/" + task + "?force=1", EMPTY_BODY);
     }
 
-    /** 读大屏预聚合快照（由 dashboard-preagg 任务覆盖写入 Redis）。 */
-    public JsonNode dashboardPreagg() {
-        return call(HttpMethod.GET, "/internal/dashboard/preagg", null);
-    }
-
     private JsonNode call(HttpMethod method, String path, String bodyJson) {
         String secret = properties.secret();
         if (secret == null || secret.length() < 32) {

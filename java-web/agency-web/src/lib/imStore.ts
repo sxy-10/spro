@@ -39,16 +39,15 @@
      return [...(this.messagesByConv.get(key) || [])];
    }
  
-   /** 获取指定会话当前最大的 seq 序号（断线 sync / 轮询 since 用） */
+   /** 断线补收只跳过已经连续收到的消息。 */
    public getLastSeq(convId: string | number): number {
      const msgs = this.getMessages(convId);
-     let maxSeq = 0;
+     let lastSeq = 0;
      for (const m of msgs) {
-       if (m.seq > maxSeq) {
-         maxSeq = m.seq;
-       }
+       if (m.seq > lastSeq + 1) break;
+       if (m.seq === lastSeq + 1) lastSeq = m.seq;
      }
-     return maxSeq;
+     return lastSeq;
    }
  
    /** 订阅指定会话的消息变更 */

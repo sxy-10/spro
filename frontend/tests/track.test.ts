@@ -68,4 +68,23 @@ describe('track 埋点', () => {
     expect(body[0].extra.source).toBe('home');
     vi.useRealTimers();
   });
+
+  it('Kafka 暂不可用时重新发送相同批次', async () => {
+    vi.useFakeTimers();
+    try {
+      mockState.session.user = { user_id: '12345' };
+      mockState.token = 'tk';
+      const post = vi.fn()
+        .mockResolvedValueOnce({ ok: false, status: 503 })
+        .mockResolvedValueOnce({ ok: true, status: 202 });
+      vi.stubGlobal('fetch', post);
+      track('click', 'PRODUCT', '7');
+      window.dispatchEvent(new Event('pagehide'));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(post.mock.calls[1][1].body).toBe(post.mock.calls[0][1].body);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

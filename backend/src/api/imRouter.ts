@@ -21,19 +21,33 @@ async function assertParticipant(conversationId: number, userId: number): Promis
 }
 
 imRouter.get('/im/conversations', requireAction('im:session', 'query'), run(async (req, res) => {
-  const pagination = page(req.query, ['last_message_at', 'created_at']);
+  const pagination = page(req.query, ['last_message_at', 'created_at'], {
+    status: z.enum(['ACTIVE', 'CLOSED']).optional()
+  });
   const userId = Number(res.locals.user.id);
-  const where = 'FROM im_conversation c JOIN im_participant p ON p.conversation_id=c.id WHERE p.user_id=?';
+  const status = pagination.status as 'ACTIVE' | 'CLOSED' | undefined;
+  const where = `FROM im_conversation c JOIN im_participant p ON p.conversation_id=c.id
+    WHERE p.user_id=?${status ? ' AND c.status=?' : ''}`;
   reply(res, await list(
     pool,
     `SELECT CAST(c.id AS CHAR) AS conversation_id,c.conversation_no,c.conversation_type,c.title,
-            c.last_message_seq,c.last_message_at,c.created_by,c.created_at,c.updated_at
+            c.last_message_seq,c.last_message_at,c.created_by,c.created_at,c.updated_at,c.status
        ${where}`,
     `SELECT COUNT(*) AS total ${where}`,
-    [userId],
+    status ? [userId, status] : [userId],
     pagination,
     { tieBreaker: 'c.id' }
   ));
+}));
+
+imRouter.get('/im/conversations/:id', requireAction('im:session', 'query'), run(async (req, res) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT c.status FROM im_conversation c JOIN im_participant p ON p.conversation_id=c.id
+      WHERE c.id=? AND p.user_id=?`,
+    [id.parse(req.params.id), res.locals.user.id]
+  );
+  if (!rows.length) throw new ApiError(404, 20016, '会话不存在或无权访问');
+  reply(res, rows[0]);
 }));
 
 imRouter.post('/im/conversations', requireAction('im:conv', 'manage'), run(async (req, res) => {
@@ -154,7 +168,7 @@ imRouter.post('/im/messages', requireAction('im:message', 'send'), run(async (re
     content: z.string().trim().min(1).max(5000)
   }).strict().parse(req.body);
   await write(req, res, async (conn) => {
-    const message = await send(
+    const { message } = await send(
       conn,
       Number(body.conversation_id),
       Number(res.locals.user.id),
