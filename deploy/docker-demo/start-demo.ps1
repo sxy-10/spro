@@ -96,15 +96,24 @@ function Invoke-DemoSql([string]$Sql) {
 
 Write-Host '[1/4] Check and import local images'
 $images = Invoke-DemoCompose config --images | Sort-Object -Unique
-$localImages = & docker image ls --format '{{.Repository}}:{{.Tag}}'
-if ($LASTEXITCODE -ne 0) { throw 'Could not list local Docker images.' }
-if (@($images | Where-Object { $_ -notin $localImages }).Count -gt 0) {
+
+function Get-MissingDemoImages {
+  $localImages = & docker image ls --format '{{.Repository}}:{{.Tag}}'
+  if ($LASTEXITCODE -ne 0) { throw 'Could not list local Docker images.' }
+  $images | Where-Object { $_ -notin $localImages }
+}
+
+if (@(Get-MissingDemoImages).Count -gt 0) {
   if (-not (Test-Path -LiteralPath $archive)) { throw "Image archive is missing: $archive" }
   if ((Get-Item -LiteralPath $archive).Length -lt 1024) {
     throw 'The image archive is incomplete. In the Git checkout, run git lfs pull --include="deploy/docker-demo/travel-images.tar".'
   }
   & docker load -i $archive
   if ($LASTEXITCODE -ne 0) { throw 'Could not import the image archive.' }
+  $missingImages = @(Get-MissingDemoImages)
+  if ($missingImages.Count -gt 0) {
+    throw "The image archive does not match this demo package. Missing: $($missingImages -join ', ')"
+  }
 }
 
 Write-Host '[2/4] Start MySQL, Redis, Kafka, Elasticsearch and initialize topics'
