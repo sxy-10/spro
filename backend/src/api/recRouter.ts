@@ -198,39 +198,46 @@ recRouter.get('/rec/home', (req, _res, next) => {
     }
   }
 
-  // 画像为空（冷启动）或画像里的商品全下架 → 补热门
-  if (items.length < HOT_N) {
-    const need = HOT_N + used.size;
-
-    // 1）先读 Flink 的最近窗口榜单，再补热门。
-    const ranking = await readHotRanking();
-    if (ranking.length > 0) {
-      const products = await loadOnSaleProducts(ranking.map((entry) => entry.itemId));
-      for (const entry of ranking) {
-        const row = products.get(entry.itemId);
-        if (!row || used.has(entry.itemId)) continue; // 下架/已推过 → 跳过
-        const item = toItem(row, entry.score, '热门推荐');
-        // 过滤下架后重新编号，保证端上看到的排名是连续的 1,2,3…
-        item.rank = items.filter((existing) => existing.reason === '热门推荐').length + 1;
-        items.push(item);
-        used.add(entry.itemId);
-        hotAdded += 1;
-        if (items.length >= HOT_N) break;
-      }
+  // 独立构建热门池：既用于冷启动兜底，也作为响应里的 hotItems 给网格布局的「热门推荐」分组。
+  // 允许与个性推荐重叠：全站可售线路很少时，若再去重会出现「画像占满所有线路 → 热门分组为空」。
+  const ranking = await readHotRanking();
+  const hotPool: RecItem[] = [];
+  const hotSeen = new Set<string>();
+  const rankingIds = new Set<string>();
+  const pushHot = (row: ProductRow, score: number, fromRanking: boolean) => {
+    const id = String(row.id);
+    if (hotSeen.has(id) || hotPool.length >= HOT_N) return;
+    hotSeen.add(id);
+    if (fromRanking) rankingIds.add(id);
+    const item = toItem(row, score, '热门推荐');
+    // 过滤下架后连续编号，保证端上看到的排名是连续的 1,2,3…
+    item.rank = hotPool.length + 1;
+    hotPool.push(item);
+  };
+  if (ranking.length > 0) {
+    const products = await loadOnSaleProducts(ranking.map((entry) => entry.itemId));
+    for (const entry of ranking) {
+      const row = products.get(entry.itemId);
+      if (row) pushHot(row, entry.score, true); // 下架/不存在 → 跳过
     }
+  }
+  if (hotPool.length < HOT_N) {
+    const hot = await loadHotProducts(HOT_N);
+    for (const row of hot) pushHot(row, Number(row.visitor_count) || 0, false);
+  }
 
-    // 2）实时榜为空或有效线路不足时，按 MySQL 访客数补足。
-    if (items.length < HOT_N) {
-      const hot = await loadHotProducts(need);
-      for (const row of hot) {
-        const id = String(row.id);
-        if (used.has(id)) continue;
-        const item = toItem(row, Number(row.visitor_count) || 0, '热门推荐');
-        item.rank = items.filter((existing) => existing.reason === '热门推荐').length + 1;
-        items.push(item);
-        used.add(id);
-        if (items.length >= HOT_N) break;
-      }
+  // 列表主体：画像为空（冷启动）或画像不足时，从热门池补足，且不与画像重复
+  let hotRankedAdded = 0;
+  if (items.length < HOT_N) {
+    for (const hotItem of hotPool) {
+      if (items.length >= HOT_N) break;
+      if (used.has(hotItem.itemId)) continue;
+      const item = { ...hotItem };
+      item.rank = items.filter((existing) => existing.reason === '热门推荐').length + 1;
+      items.push(item);
+      used.add(item.itemId);
+      hotAdded += 1;
+      if (rankingIds.has(item.itemId)) hotRankedAdded += 1;
     }
   }
 
@@ -240,7 +247,13 @@ recRouter.get('/rec/home', (req, _res, next) => {
   res.status(200).json({
     code: 0,
     message: 'ok',
-    data: { source, realtimeHot: source === 'hot' && hotAdded > 0 && hotAdded === items.length, count: items.length, items },
+    data: {
+      source,
+      realtimeHot: source === 'hot' && hotAdded > 0 && hotRankedAdded === hotAdded && hotAdded === items.length,
+      count: items.length,
+      items,
+      hotItems: hotPool
+    },
     trace_id: res.locals.traceId
   });
 }));

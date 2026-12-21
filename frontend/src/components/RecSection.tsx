@@ -30,6 +30,8 @@ interface RecHomeResponse {
   realtimeHot?: boolean;
   count: number;
   items: RecItem[];
+  /** 独立的热门分组数据（可与个性推荐重叠，供网格布局展示「热门推荐」） */
+  hotItems?: RecItem[];
 }
 
 interface RecSectionProps {
@@ -53,6 +55,7 @@ function recommendationType(item: RecItem): keyof typeof recommendationTypes {
 
 export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, title = '为你推荐', layout = 'strip' }) => {
   const [items, setItems] = useState<RecItem[]>([]);
+  const [hotItems, setHotItems] = useState<RecItem[]>([]);
   const [label, setLabel] = useState('热门推荐');
   const [loading, setLoading] = useState(true);
   const mountedRef = useRef(true);
@@ -64,11 +67,13 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, tit
     request<RecHomeResponse>('/rec/home', 'GET')
       .then((data) => {
         if (!mountedRef.current) return;
-        const recommendations = Array.isArray(data?.items) ? data.items : [];
-        setItems(uniqueRoutes(recommendations, (item) => item.title).map((item) => ({
+        const normalize = (list: RecItem[]) => uniqueRoutes(list, (item) => item.title).map((item) => ({
           ...item,
           coverUrl: item.coverUrl?.trim() || routeCover(item.title) || null
-        })));
+        }));
+        const recommendations = Array.isArray(data?.items) ? data.items : [];
+        setItems(normalize(recommendations));
+        setHotItems(Array.isArray(data?.hotItems) ? normalize(data.hotItems) : []);
         if (data?.source === 'profile') {
           setLabel('根据你的浏览与收藏');
         } else if (data?.realtimeHot) {
@@ -173,7 +178,10 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, tit
         {layout === 'strip' && label !== title && <span className="rec-reason-tag">{label}</span>}
       </div>
       {layout === 'grid' ? (['profile', 'hot'] as const).map(type => {
-        const group = visible.filter(item => recommendationType(item) === type);
+        // 分组后各自截取前 3 条；热门分组优先使用后端独立返回的 hotItems，
+        // 否则全站线路少、画像覆盖全部线路时热门分组会被去重掉
+        const sourceItems = type === 'hot' && hotItems.length > 0 ? hotItems : items;
+        const group = sourceItems.filter(item => recommendationType(item) === type).slice(0, 3);
         if (!group.length) return null;
         const { label: category, icon } = recommendationTypes[type];
         return (
