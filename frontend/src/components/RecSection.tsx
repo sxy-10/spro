@@ -12,6 +12,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { request } from '../lib/http';
 import { track } from '../lib/track';
 import { routeCover, uniqueRoutes } from '../../shared/routeCovers';
+import { Icon } from './Icon';
 import './RecSection.css';
 
 export interface RecItem {
@@ -26,6 +27,7 @@ export interface RecItem {
 
 interface RecHomeResponse {
   source: 'profile' | 'hot';
+  realtimeHot?: boolean;
   count: number;
   items: RecItem[];
 }
@@ -41,7 +43,7 @@ interface RecSectionProps {
 
 export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, title = '为你推荐' }) => {
   const [items, setItems] = useState<RecItem[]>([]);
-  const [source, setSource] = useState<'profile' | 'hot'>('hot');
+  const [label, setLabel] = useState('热门推荐');
   const [loading, setLoading] = useState(true);
   const mountedRef = useRef(true);
   const shown=useRef(new Set<string>());
@@ -55,9 +57,13 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, tit
         const recommendations = Array.isArray(data?.items) ? data.items : [];
         setItems(uniqueRoutes(recommendations, (item) => item.title).map((item) => ({
           ...item,
-          coverUrl: routeCover(item.title) ?? item.coverUrl
+          coverUrl: item.coverUrl?.trim() || routeCover(item.title) || null
         })));
-        setSource(data?.source === 'profile' ? 'profile' : 'hot');
+        if (data?.source === 'profile') {
+          setLabel('根据你的浏览与收藏');
+        } else if (data?.realtimeHot) {
+          setLabel('实时热门榜');
+        }
       })
       .catch(() => {
         // 静默失败：不打扰用户，也不留空壳
@@ -110,18 +116,18 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, tit
     <div className="rec-section" ref={section}>
       <div className="rec-section-head">
         <span className="rec-title">{title}</span>
-        <span className="rec-reason-tag">{source === 'profile' ? '根据你的浏览与收藏' : '实时热门榜'}</span>
+        <span className="rec-reason-tag">{label}</span>
       </div>
       <div className="rec-track">
         {visible.map((item) => (
-          <article className="rec-interest-card" key={item.itemId}>
           <button
+            key={item.itemId}
             type="button"
             className="rec-card"
             onClick={() => {track('click','PRODUCT',item.itemId,{source:'recommendation'});onSelect?.(item);}}
             title={`${item.title} · ${item.reason}`}
           >
-            <div className="rec-cover">
+            <span className="rec-cover">
               {/* S5：热榜排名徽标（rank 由后端从 rec:hot 倒序编号，从 1 开始） */}
               {item.rank ? (
                 <span
@@ -136,13 +142,17 @@ export const RecSection: React.FC<RecSectionProps> = ({ onSelect, limit = 6, tit
               ) : (
                 <span className="rec-cover-fallback" aria-hidden="true">🧭</span>
               )}
-            </div>
-            <div className="rec-card-body">
+            </span>
+            <span className="rec-card-body">
               <span className="rec-card-title">{item.title}</span>
-              <span className="rec-card-reason">{item.reason}</span>
-            </div>
+              <span className="rec-card-footer">
+                <span className="rec-card-reason">{item.reason}</span>
+                <span className="rec-card-arrow" aria-hidden="true">
+                  <Icon name="arrow-right" size={13} />
+                </span>
+              </span>
+            </span>
           </button>
-          </article>
         ))}
       </div>
     </div>

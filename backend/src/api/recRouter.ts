@@ -179,6 +179,7 @@ recRouter.get('/rec/home', (req, _res, next) => {
   const profile = userId ? await readProfile(userId) : [];
   const items: RecItem[] = [];
   const used = new Set<string>();
+  let hotAdded = 0;
 
   if (profile.length > 0) {
     const products = await loadOnSaleProducts(profile.map((entry) => entry.itemId));
@@ -194,7 +195,6 @@ recRouter.get('/rec/home', (req, _res, next) => {
   // 画像为空（冷启动）或画像里的商品全下架 → 补热门
   if (items.length < HOT_N) {
     const need = HOT_N + used.size;
-    let hotAdded = 0;
 
     // 1）先读 Flink 实时热门榜（近 1 小时行为热度），排名直接来自榜单
     const ranking = await readHotRanking();
@@ -213,8 +213,8 @@ recRouter.get('/rec/home', (req, _res, next) => {
       }
     }
 
-    // 2）实时榜还没跑起来（刚部署 / 作业挂了）→ MySQL 访客数兜底，同样带排名
-    if (hotAdded === 0) {
+    // 2）实时榜为空或有效线路不足时，按 MySQL 访客数补足。
+    if (items.length < HOT_N) {
       const hot = await loadHotProducts(need);
       for (const row of hot) {
         const id = String(row.id);
@@ -234,7 +234,7 @@ recRouter.get('/rec/home', (req, _res, next) => {
   res.status(200).json({
     code: 0,
     message: 'ok',
-    data: { source, count: items.length, items },
+    data: { source, realtimeHot: source === 'hot' && hotAdded > 0 && hotAdded === items.length, count: items.length, items },
     trace_id: res.locals.traceId
   });
 }));

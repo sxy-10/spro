@@ -1,11 +1,12 @@
-import daliLijiang from '../src/assets/route-covers/dali-lijiang.png';
-import westernSichuan from '../src/assets/route-covers/western-sichuan.png';
-import tengchong from '../src/assets/route-covers/tengchong.png';
-
 const covers = new Map([
-  ['云南大理丽江5日沉浸风情游', daliLijiang],
-  ['川西川藏南线7日越野风光自驾', westernSichuan],
-  ['云南腾冲银杏村4日温泉养生游', tengchong]
+  ['云南大理丽江5日沉浸风情游', '/route-covers/dali-lijiang.png'],
+  ['川西川藏南线7日越野风光自驾', '/route-covers/western-sichuan.png'],
+  ['云南腾冲银杏村4日温泉养生游', '/route-covers/tengchong.png'],
+  ['贵州荔波4天3晚', '/route-covers/guizhou-libo.webp'],
+  ['贵州荔波黄果树4天3晚清凉游', '/route-covers/guizhou-huangguoshu.webp'],
+  ['云南大理5天4晚', '/route-covers/yunnan-dali.webp'],
+  ['西双版纳雨林4天3晚', '/route-covers/xishuangbanna-rainforest.webp'],
+  ['丽江香格里拉6天5晚', '/route-covers/lijiang-shangri-la.webp']
 ]);
 
 function routeTitleKey(title: string): string {
