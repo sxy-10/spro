@@ -54,6 +54,9 @@ services:
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
       TOOL_MODE: ${TOOL_MODE:-mock}
       AI_DISABLED: ${AI_DISABLED:-0}
+    # 日志持久化：容器内 /app/logs 映射到宿主项目 logs/，node.log 落到宿主目录
+    volumes:
+      - ../logs:/app/logs
     depends_on:
       mysql:
         condition: service_healthy
@@ -112,6 +115,9 @@ services:
     image: spro-gateway:latest
     ports:
       - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"
+    # 日志持久化：容器内 /var/log/nginx 映射到宿主 logs/nginx，access.log / error.log 落到宿主目录
+    volumes:
+      - ../logs/nginx:/var/log/nginx
     depends_on:
       node-api:
         condition: service_started
